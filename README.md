@@ -61,6 +61,19 @@
 - دانلود امن ضمیمه‌ها با احراز هویت
 - رابط کاربری فارسی RTL با فونت وزیرمتن، نوار مراحل (Stepper)، تاریخچه زمانی و واکنش‌گرا (موبایل/دسکتاپ)
 
+## مستندات
+
+| فایل | موضوع |
+|---|---|
+| [docs/WORKFLOW.md](docs/WORKFLOW.md) | ماشین وضعیت چرخه کار — جدول کامل گذارها و قواعد نقش‌ها |
+| [docs/API.md](docs/API.md) | مرجع کامل API — اندپوینت‌ها، بدنه‌های ورودی، خطاها و نمونه‌ها |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | استقرار توسعه و تک‌سرویسی، نمونه systemd و Nginx، چک‌لیست تولید |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | راه‌اندازی محیط توسعه، قراردادهای کد و روند مشارکت |
+| [SECURITY.md](SECURITY.md) | سیاست امنیتی، مکانیزم‌های امنیتی کد و پیکربندی ایمن تولید |
+| [CHANGELOG.md](CHANGELOG.md) | تاریخچه تغییرات نسخه‌ها |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | رفتارنامه مشارکت‌کنندگان |
+| [LICENSE.md](LICENSE.md) | مجوز MIT پروژه |
+
 ## ساختار پروژه
 
 ```
@@ -88,7 +101,11 @@ wparsa/
 │   ├── index.html
 │   ├── vite.config.js         # پروکسی /api به پورت 8003 در حالت dev
 │   └── package.json
-└── docs/screenshots/          # تصاویر رابط کاربری
+└── docs/
+    ├── API.md                 # مرجع کامل API
+    ├── WORKFLOW.md            # ماشین وضعیت چرخه کار
+    ├── DEPLOYMENT.md          # راهنمای استقرار (توسعه و تولید)
+    └── screenshots/           # تصاویر رابط کاربری
 ```
 
 ## راه‌اندازی برای توسعه

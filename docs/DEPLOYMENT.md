@@ -1,0 +1,140 @@
+# راهنمای استقرار (Deployment)
+
+وپارسا دو حالت اجرا دارد: **توسعه** با دو فرآیند و **تولید (تک‌سرویسی)** با یک فرآیند. پورت مرجع بک‌اند **`8003`** و پورت سرور توسعه فرانت‌اند **`5003`** است.
+
+## پیش‌نیازها
+
+| نیاز | نسخه | برای |
+|---|---|---|
+| Python | ۳٫۱۲+ | بک‌اند |
+| Node.js | ۱۸+ | بیلد فرانت‌اند (فقط برای تولید؛ روی سرور می‌توان Node را بعد از بیلد حذف کرد) |
+
+## حالت توسعه (دو فرآیند)
+
+```bash
+# ترمینال ۱ — بک‌اند روی 8003
+cd backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8003
+
+# ترمینال ۲ — فرانت‌اند روی 5003 (هات‌ریلود)
+cd frontend
+npm install
+npm run dev     # http://localhost:5003 — درخواست‌های /api به 8003 پروکسی می‌شوند
+```
+
+پروکسی در `frontend/vite.config.js` تعریف شده است؛ اگر پورت بک‌اند را عوض کردید، `target` همان‌جا را به‌روز کنید.
+
+## حالت تولید (تک‌سرویسی — یک فرآیند، یک پورت)
+
+اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با **یک فرآیند روی پورت `8003`** بالا می‌آید:
+
+```bash
+cd frontend && npm run build        # خروجی: frontend/dist
+cd ../backend
+uvicorn app.main:app --host 0.0.0.0 --port 8003
+```
+
+سپس همه‌چیز از `http://localhost:8003` سرو می‌شود: صفحه ورود (React)، مسیرهای `/api/*` و Swagger در `/docs`. در اولین اجرا، دیتابیس SQLite و کاربران نمونه (مدیر: `WparsA / WparsA`) ساخته می‌شوند.
+
+> نکته: بیلد تازه فرانت‌اند فقط زمانی لازم است که کد `frontend/src` تغییر کرده باشد؛ تغییرات پایتون با ری‌استارت فرآیند اعمال می‌شوند.
+
+## متغیرهای محیطی
+
+| متغیر | پیش‌فرض | توضیح |
+|---|---|---|
+| `WPARSA_SECRET` | `wparsa-dev-secret-change-in-production` | کلید امضای JWT — **در تولید حتماً مقدار تصادفی قوی** |
+| `WPARSA_DB` | `sqlite:///backend/wparsa.db` | رشته اتصال SQLAlchemy (مثلاً PostgreSQL) |
+| `WPARSA_UPLOADS` | `backend/uploads` | مسیر ذخیره ضمیمه‌ها (باید ماندگار و بکاپ‌خور باشد) |
+| `WPARSA_TOKEN_MINUTES` | `720` | مدت اعتبار توکن ورود (دقیقه) |
+
+## نمونه سرویس systemd
+
+فایل `/etc/systemd/system/wparsa.service` (مسیرها را با مسیر واقعی سرور خود عوض کنید):
+
+```ini
+[Unit]
+Description=WPARSA - Samane Modiriyat Charkhe Kar
+After=network.target
+
+[Service]
+User=wparsa
+WorkingDirectory=/opt/wparsa/backend
+Environment=WPARSA_SECRET=<secret-ghavi-64-char>
+Environment=WPARSA_UPLOADS=/var/lib/wparsa/uploads
+ExecStart=/opt/wparsa/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8003
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now wparsa
+```
+
+## نمونه Nginx (ترمینیشن HTTPS + بازگشت به 8003)
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name wparsa.example.com;          # دامنه خودتان
+
+    ssl_certificate     /etc/letsencrypt/live/wparsa.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/wparsa.example.com/privkey.pem;
+
+    # برای آپلود ضمیمه تا ۲۰ مگابایت + کمی حاشیه
+    client_max_body_size 25m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8003;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name wparsa.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+سرویس مستقل روی پورت `8003` در دسترس باقی می‌ماند؛ اگر می‌خواهید فقط از طریق Nginx دسترسی باشد، uvicorn را روی `127.0.0.1` اجرا کنید (`--host 127.0.0.1`).
+
+## چک‌لیست استقرار واقعی
+
+- [ ] `WPARSA_SECRET` تصادفی و قوی تنظیم شده (ببینید `SECURITY.md`)
+- [ ] رمز حساب مدیر (`WparsA`) و رمز `123456` همه حساب‌های نمونه عوض شده یا حساب‌ها حذف شده‌اند (`DEMO_USERS` در `backend/app/main.py`)
+- [ ] `WPARSA_DB` به PostgreSQL اشاره می‌کند یا بکاپ خودکار برای فایل SQLite تعریف شده
+- [ ] `WPARSA_UPLOADS` روی مسیر ماندگار (نه داخل پوشه کد) و مشمول بکاپ است
+- [ ] `allow_origins` در `backend/app/main.py` به دامنه واقعی محدود شده (اگر فرانت روی مبدأ دیگری است)
+- [ ] HTTPS با گواهی معتبر فعال است
+- [ ] `GET /api/health` روی `8003` پاسخ `{"status": "ok"}` می‌دهد
+- [ ] ورود با حساب مدیر تست شده و رمز پیش‌فرض قبول نمی‌شود
+- [ ] آپلود فایل ۲۰ مگابایتی و رد فایل بزرگ‌تر (`400`) تست شده
+
+## به‌روزرسانی نسخه
+
+```bash
+cd /opt/wparsa                      # مسیر نمونه
+git pull
+cd frontend && npm ci && npm run build
+sudo systemctl restart wparsa
+```
+
+تغییر ساختار دیتابیس در نسخه‌های آینده در `CHANGELOG.md` اعلام می‌شود؛ قبل از آپدیت‌های بزرگ از `WPARSA_DB` و `WPARSA_UPLOADS` بکاپ بگیرید.
+
+## عیب‌یابی سریع
+
+| نشانه | چک کنید |
+|---|---|
+| صفحه ورود بالا می‌آید ولی ورود خطا می‌دهد | بک‌اند روی `8003` اجراست؟ `curl http://localhost:8003/api/health` |
+| در حالت dev خطای CORS یا 404 روی `/api` | پروکسی `frontend/vite.config.js` به همان پورت بک‌اند اشاره می‌کند؟ |
+| تغییرات UI دیده نمی‌شود در حالت تولید | `npm run build` بعد از آخرین تغییر اجرا شده؟ فایل‌های `dist` تازه‌اند؟ |
+| خطای حجم فایل در آپلود | محدودیت سرور پروکسی (`client_max_body_size` در Nginx) بالاتر از ۲۰ مگابایت |
+| ورود می‌شود ولی توکن قبول نمی‌شود | `WPARSA_SECRET` بین ری‌استارت‌ها ثابت است؟ (تغییر کلید همه توکن‌ها را باطل می‌کند) |
