@@ -13,7 +13,7 @@ from .routers import attachments, auth_router, requests
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
 DEMO_USERS = [
-    ("admin", "admin123", "مدیر سیستم", Role.admin),
+    ("WparsA", "WparsA", "مدیر سیستم", Role.admin),
     ("requester", "123456", "رضا محمدی — درخواست‌کننده", Role.requester),
     ("warehouse", "123456", "علی اکبری — انبار", Role.warehouse),
     ("technical", "123456", "سمیرا کریمی — واحد فنی", Role.technical),

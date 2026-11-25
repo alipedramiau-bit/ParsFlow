@@ -8,7 +8,7 @@ const DEMO_ACCOUNTS = [
   { username: 'finance', password: '123456', label: 'واحد مالی', name: 'محسن رضایی' },
   { username: 'executor', password: '123456', label: 'مجری', name: 'حسین نادری' },
   { username: 'office', password: '123456', label: 'دفتر شرکت', name: 'مریم صادقی' },
-  { username: 'admin', password: 'admin123', label: 'مدیر سیستم', name: 'مدیر' },
+  { username: 'WparsA', password: 'WparsA', label: 'مدیر سیستم', name: 'مدیر' },
 ]
 
 export default function LoginPage({ onLogin }) {

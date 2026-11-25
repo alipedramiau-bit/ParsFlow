@@ -46,7 +46,7 @@
 | واحد مالی | `finance` | `123456` | ثبت برآورد هزینه و ارجاع به مجریان |
 | مجری | `executor` | `123456` | ثبت درصد پیشرفت، اعلام اتمام کار |
 | دفتر شرکت | `office` | `123456` | سنجش پیشرفت، تایید تحویل نهایی یا بازگشت برای رفع نقص |
-| مدیر سیستم | `admin` | `admin123` | مشاهده همه درخواست‌ها و اقدام در همه مراحل |
+| مدیر سیستم | `WparsA` | `WparsA` | مشاهده همه درخواست‌ها و اقدام در همه مراحل |
 
 کاربران نمونه در **اولین اجرا** به‌طور خودکار ساخته می‌شوند. برای استقرار واقعی رمزها را حتماً تغییر دهید.
 
@@ -86,7 +86,7 @@ wparsa/
 │   │   ├── labels.js          # برچسب‌های فارسی وضعیت‌ها و نقش‌ها
 │   │   └── components/        # LoginPage, Dashboard, RequestForm, RequestDetail
 │   ├── index.html
-│   ├── vite.config.js         # پروکسی /api به پورت 8000 در حالت dev
+│   ├── vite.config.js         # پروکسی /api به پورت 8003 در حالت dev
 │   └── package.json
 └── docs/screenshots/          # تصاویر رابط کاربری
 ```
@@ -100,10 +100,10 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # ویندوز: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8003
 ```
 
-- مستندات تعاملی API: `http://localhost:8000/docs`
+- مستندات تعاملی API: `http://localhost:8003/docs`
 - دیتابیس SQLite در `backend/wparsa.db` ساخته می‌شود (بدون نیاز به نصب دیتابیس).
 
 ### ۲) فرانت‌اند
@@ -111,17 +111,17 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173 — درخواست‌های /api به پورت 8000 پروکسی می‌شوند
+npm run dev      # http://localhost:5003 — درخواست‌های /api به پورت 8003 پروکسی می‌شوند
 ```
 
 ## استقرار تک‌سرویسی (Production)
 
 ```bash
 cd frontend && npm run build     # خروجی در frontend/dist
-cd ../backend && uvicorn app.main:app --host 0.0.0.0 --port 8000
+cd ../backend && uvicorn app.main:app --host 0.0.0.0 --port 8003
 ```
 
-اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با یک فرآیند بالا می‌آید: `http://localhost:8000`
+اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با یک فرآیند بالا می‌آید: `http://localhost:8003`
 
 متغیرهای محیطی اختیاری:
 
