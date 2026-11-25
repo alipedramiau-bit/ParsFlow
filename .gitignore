@@ -1,0 +1,18 @@
+# پایتون
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# دیتابیس و فایل‌های آپلودی
+backend/wparsa.db
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# نود
+node_modules/
+frontend/dist/
+
+# سیستم‌عامل و ابزارها
+.DS_Store
+*.log

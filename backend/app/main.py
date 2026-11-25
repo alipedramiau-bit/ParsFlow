@@ -1,0 +1,74 @@
+"""نقطه ورود سامانه WPARSA — بک‌اند FastAPI"""
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from . import config
+from .auth import hash_password
+from .database import Base, SessionLocal, engine
+from .models import Role, User
+from .routers import attachments, auth_router, requests
+
+# کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
+DEMO_USERS = [
+    ("admin", "admin123", "مدیر سیستم", Role.admin),
+    ("requester", "123456", "رضا محمدی — درخواست‌کننده", Role.requester),
+    ("warehouse", "123456", "علی اکبری — انبار", Role.warehouse),
+    ("technical", "123456", "سمیرا کریمی — واحد فنی", Role.technical),
+    ("finance", "123456", "محسن رضایی — واحد مالی", Role.finance),
+    ("executor", "123456", "حسین نادری — مجری", Role.executor),
+    ("office", "123456", "مریم صادقی — دفتر شرکت", Role.office),
+]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        if db.query(User).count() == 0:
+            for username, password, full_name, role in DEMO_USERS:
+                db.add(
+                    User(
+                        username=username,
+                        password_hash=hash_password(password),
+                        full_name=full_name,
+                        role=role,
+                    )
+                )
+            db.commit()
+            print("کاربران نمونه ساخته شدند (رمز همه به‌جز مدیر: 123456)")
+    finally:
+        db.close()
+    yield
+
+
+app = FastAPI(
+    title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router.router)
+app.include_router(requests.router)
+app.include_router(attachments.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "app": "wparsa"}
+
+
+# اگر فرانت‌اند بیلد شده باشد، همان بک‌اند سرو می‌کند (استقرار تک‌سرویسی)
+if config.FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIST), html=True), name="frontend")

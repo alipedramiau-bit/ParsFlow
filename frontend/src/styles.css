@@ -1,0 +1,1072 @@
+/* ============ وپارسا — استایل سراسری ============ */
+:root {
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --bg: #eef2f7;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #64748b;
+  --danger: #dc2626;
+  --warn: #d97706;
+  --success: #16a34a;
+  --radius: 14px;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Vazirmatn', Tahoma, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.boot {
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.center {
+  text-align: center;
+}
+
+.strong {
+  font-weight: 700;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.ltr {
+  direction: ltr;
+  text-align: left;
+}
+
+.req {
+  color: var(--danger);
+}
+
+/* ---------- نوار بالا ---------- */
+.topbar {
+  background: #0b1220;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 22px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary), #7c3aed);
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.brandtext strong {
+  display: block;
+  font-size: 1.05rem;
+}
+
+.brandtext small {
+  color: #94a3b8;
+  font-size: 0.75rem;
+}
+
+.topnav {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+}
+
+.navbtn {
+  background: transparent;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 7px 16px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.navbtn:hover {
+  color: #fff;
+  border-color: #64748b;
+}
+
+.navbtn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.userchip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.usermeta .uname {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.usermeta .urole {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.logout {
+  background: transparent;
+  border: 1px solid #475569;
+  color: #fca5a5;
+  border-radius: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.logout:hover {
+  background: rgba(220, 38, 38, 0.15);
+  border-color: var(--danger);
+}
+
+/* ---------- محتوا ---------- */
+.content {
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 26px 18px 70px;
+  flex: 1;
+}
+
+.narrow {
+  max-width: 760px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.pagehead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.pagehead h1 {
+  font-size: 1.45rem;
+  margin: 4px 0 2px;
+}
+
+.pagehead p {
+  margin: 0;
+}
+
+.back {
+  margin-bottom: 6px;
+  padding: 4px 12px;
+  font-size: 0.85rem;
+}
+
+/* ---------- دکمه‌ها ---------- */
+.btn {
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--primary-dark);
+  color: #fff;
+}
+
+.btn.danger {
+  background: #fff;
+  border-color: #fca5a5;
+  color: var(--danger);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn.warn {
+  background: #fff;
+  border-color: #fcd34d;
+  color: var(--warn);
+}
+
+.btn.warn:hover:not(:disabled) {
+  background: #fffbeb;
+}
+
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.btn.ghost:hover:not(:disabled) {
+  color: var(--primary);
+}
+
+.btn.small {
+  padding: 4px 12px;
+  font-size: 0.82rem;
+}
+
+.btn.block {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.btngroup {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- کارت‌ها ---------- */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px 22px;
+  margin-bottom: 18px;
+}
+
+.card h2 {
+  font-size: 1.08rem;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ---------- آمار داشبورد ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.statcard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.statnum {
+  font-size: 1.7rem;
+  font-weight: 800;
+}
+
+.statlabel {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.statcard.blue {
+  border-right: 4px solid var(--primary);
+}
+
+.statcard.green {
+  border-right: 4px solid var(--success);
+}
+
+.statcard.red {
+  border-right: 4px solid var(--danger);
+}
+
+/* ---------- فیلترها ---------- */
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.chip {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+/* ---------- جدول ---------- */
+.tablewrap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow-x: auto;
+}
+
+table.grid {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 860px;
+}
+
+table.grid th,
+table.grid td {
+  padding: 11px 14px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+table.grid th {
+  background: #f8fafc;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+table.grid tbody tr:last-child td {
+  border-bottom: none;
+}
+
+table.grid tbody tr {
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+table.grid tbody tr:hover {
+  background: #f1f5ff;
+}
+
+.badge {
+  display: inline-block;
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge.big {
+  font-size: 0.95rem;
+  padding: 6px 18px;
+}
+
+.mini-progress {
+  width: 90px;
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.mini-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #60a5fa, var(--primary));
+  border-radius: 999px;
+}
+
+.pct {
+  margin-right: 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* ---------- پیام‌ها ---------- */
+.alert {
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  font-size: 0.92rem;
+}
+
+.alert.error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.alert.success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.empty {
+  background: var(--card);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 44px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty p {
+  margin: 6px 0;
+}
+
+/* ---------- فرم‌ها ---------- */
+.form label {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin: 14px 0 6px;
+}
+
+.form label:first-child {
+  margin-top: 0;
+}
+
+.form input,
+.form select,
+.form textarea,
+.actionbox input,
+.actionbox textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  background: #f8fafc;
+  color: var(--text);
+}
+
+.form input:focus,
+.form select:focus,
+.form textarea:focus,
+.actionbox input:focus,
+.actionbox textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+  background: #fff;
+}
+
+.form textarea,
+.actionbox textarea {
+  resize: vertical;
+}
+
+.formactions {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.fileinput {
+  padding: 8px !important;
+  font-size: 0.85rem;
+}
+
+.filelist {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.filelist li {
+  display: flex;
+  justify-content: space-between;
+  background: #f1f5f9;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
+
+.inlabel {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+
+/* ---------- صفحه ورود ---------- */
+.loginwrap {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.loginhero {
+  background: linear-gradient(160deg, #0b1220 0%, #1e3a8a 60%, #4338ca 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 40px;
+  text-align: center;
+}
+
+.loginhero h1 {
+  font-size: 2.4rem;
+  margin: 18px 0 6px;
+}
+
+.loginhero p {
+  color: #c7d2fe;
+  font-size: 1.02rem;
+  margin: 0 0 26px;
+}
+
+.logomark {
+  width: 84px;
+  height: 84px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, var(--primary), #7c3aed);
+  display: grid;
+  place-items: center;
+  font-size: 2.4rem;
+  font-weight: 800;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.flowchips {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  max-width: 460px;
+}
+
+.flowchips li {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: 0.82rem;
+}
+
+.logincard {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40px clamp(20px, 6vw, 90px);
+  background: var(--bg);
+}
+
+.logincard h2 {
+  font-size: 1.4rem;
+  margin: 0 0 18px;
+}
+
+.logincard form {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 24px;
+}
+
+.logincard label {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+
+.logincard label:first-of-type {
+  margin-top: 0;
+}
+
+.logincard input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  background: #f8fafc;
+}
+
+.demo {
+  margin-top: 22px;
+}
+
+.demo h3 {
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.demogrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.demobtn {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  text-align: right;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: all 0.15s;
+}
+
+.demobtn:hover {
+  border-color: var(--primary);
+  background: #f1f5ff;
+}
+
+.drole {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.duser {
+  font-size: 0.75rem;
+  color: var(--muted);
+  direction: ltr;
+  text-align: right;
+}
+
+/* ---------- نوار مراحل (Stepper) ---------- */
+.stepper {
+  display: flex;
+  padding: 22px 14px 18px;
+}
+
+.step {
+  flex: 1;
+  position: relative;
+  text-align: center;
+  min-width: 0;
+}
+
+.dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+  margin: 0 auto 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.step.done .dot {
+  background: var(--success);
+  color: #fff;
+}
+
+.step.current .dot {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.18);
+}
+
+.steplabel {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.4;
+  padding: 0 2px;
+}
+
+.step.current .steplabel {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.step.done .steplabel {
+  color: var(--success);
+}
+
+.connector {
+  position: absolute;
+  top: 16px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: #e2e8f0;
+  z-index: 1;
+}
+
+.step:first-child .connector {
+  display: none;
+}
+
+.step.done .connector,
+.step.current .connector {
+  background: var(--success);
+}
+
+/* ---------- جزئیات درخواست ---------- */
+.infogrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 24px;
+}
+
+.infogrid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.92rem;
+}
+
+.ilabel {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.desc {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 16px 0 0;
+  white-space: pre-wrap;
+}
+
+.progressbar {
+  height: 12px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 18px;
+}
+
+.progressbar .fill {
+  height: 100%;
+  background: linear-gradient(90deg, #60a5fa, var(--primary), #4f46e5);
+  border-radius: 999px;
+  transition: width 0.4s;
+}
+
+.notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.note h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.note p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #334155;
+  white-space: pre-wrap;
+}
+
+.attlist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attlist li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.attlist li:last-child {
+  border-bottom: none;
+}
+
+.attname {
+  flex: 1;
+  min-width: 160px;
+  font-size: 0.9rem;
+}
+
+.uploadrow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.uploadrow .fileinput {
+  flex: 1;
+  min-width: 200px;
+}
+
+.actioncard .actionbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.actionhint {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  margin: 0;
+}
+
+/* ---------- تاریخچه ---------- */
+.timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.tl-item {
+  display: flex;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 18px;
+}
+
+.tl-item::before {
+  content: '';
+  position: absolute;
+  right: 7px;
+  top: 18px;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+
+.tl-item:last-child::before {
+  display: none;
+}
+
+.tl-item.bad::before {
+  background: #fecaca;
+}
+
+.tl-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 3px solid #dbeafe;
+  flex-shrink: 0;
+  margin-top: 3px;
+  z-index: 1;
+}
+
+.tl-item.bad .tl-dot {
+  background: var(--danger);
+  border-color: #fecaca;
+}
+
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+
+.tl-head strong {
+  font-size: 0.92rem;
+}
+
+.tl-status {
+  background: #f1f5f9;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.tl-note {
+  font-size: 0.86rem;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 12px;
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+
+/* ---------- واکنش‌گرایی ---------- */
+@media (max-width: 900px) {
+  .loginwrap {
+    grid-template-columns: 1fr;
+  }
+
+  .loginhero {
+    padding: 34px 22px;
+  }
+
+  .loginhero h1 {
+    font-size: 1.8rem;
+  }
+
+  .steplabel {
+    font-size: 0.62rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .brandtext small {
+    display: none;
+  }
+
+  .topnav {
+    order: 3;
+    width: 100%;
+  }
+
+  .usermeta {
+    display: none;
+  }
+
+  .content {
+    padding: 18px 12px 60px;
+  }
+
+  .card {
+    padding: 16px 14px;
+  }
+
+  .pagehead h1 {
+    font-size: 1.2rem;
+  }
+
+  .stepper {
+    padding: 16px 6px 12px;
+  }
+
+  .dot {
+    width: 28px;
+    height: 28px;
+    font-size: 0.75rem;
+  }
+
+  .connector {
+    top: 13px;
+  }
+
+  .btngroup .btn {
+    flex: 1 1 100%;
+  }
+}

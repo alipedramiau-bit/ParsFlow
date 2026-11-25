@@ -1,0 +1,18 @@
+"""پیکربندی سراسری سامانه WPARSA"""
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent  # پوشه backend/
+
+# کلید امضای JWT — در محیط واقعی از متغیر محیطی تنظیم شود
+SECRET_KEY = os.getenv("WPARSA_SECRET", "wparsa-dev-secret-change-in-production")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("WPARSA_TOKEN_MINUTES", "720"))
+
+DATABASE_URL = os.getenv("WPARSA_DB", f"sqlite:///{BASE_DIR / 'wparsa.db'}")
+
+UPLOAD_DIR = Path(os.getenv("WPARSA_UPLOADS", str(BASE_DIR / "uploads")))
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+# در صورت وجود بیلد فرانت‌اند، بک‌اند آن را به‌عنوان سایت ایستا سرو می‌کند
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
