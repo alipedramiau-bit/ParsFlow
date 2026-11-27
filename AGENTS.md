@@ -39,9 +39,9 @@ npm run dev            # http://localhost:5003
 npm run build          # خروجی frontend/dist — در صورت وجود، FastAPI همان را روی 8003 سرو می‌کند
 ```
 
-### حساب‌های نمونه
+### حساب‌ها و داده‌های نمونه
 
-در اولین اجرا ساخته می‌شوند (`DEMO_USERS` در `backend/app/main.py`): مدیر **`WparsA / WparsA`** و شش حساب عملیاتی (`requester`، `warehouse`، `technical`، `finance`، `executor`، `office`) با رمز `123456`. دیتابیس `backend/wparsa.db` خودکار ساخته می‌شود؛ برای seed مجدد فقط فایل را حذف کنید.
+در اولین اجرا ساخته می‌شوند (`DEMO_USERS` در `backend/app/main.py`): مدیر **`WparsA / WparsA`** و شش حساب عملیاتی (`requester`، `warehouse`، `technical`، `finance`، `executor`، `office`) با رمز `123456`. همزمان ۹ **درخواست نمونه** از `backend/app/demo_data.py` ساخته می‌شود — یک رکورد برای هر وضعیت چرخه کار با تاریخچه کامل، هزینه به ریال، درصد پیشرفت و ضمیمه نمونه — تا صف هر نقش و کل چرخه از نگاه مدیر بدون ثبت دستی قابل مشاهده باشد. دیتابیس `backend/wparsa.db` خودکار ساخته می‌شود؛ برای seed مجدد فقط فایل را حذف کنید (seeding فقط با جدول درخواست‌های خالی رخ می‌دهد و داده موجود را بازنویسی نمی‌کند).
 
 ## نقشه فایل‌ها
 
@@ -51,6 +51,7 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 | `backend/app/main.py` | نقطه ورود FastAPI، `DEMO_USERS`، CORS، mount سرو فرانت بیلدشده |
 | `backend/app/config.py` | متغیرهای محیطی: `WPARSA_SECRET`، `WPARSA_DB`، `WPARSA_UPLOADS`، `WPARSA_TOKEN_MINUTES` |
 | `backend/app/models.py` | مدل‌ها و Enumها: `Role` (۷ نقش)، `Status` (۹ وضعیت)، `Priority` (۴ سطح) + جداول User، WorkRequest، Attachment، StageLog |
+| `backend/app/demo_data.py` | داده‌های نمونه: ۹ درخواست (یک برای هر وضعیت) با StageLog، هزینه، پیشرفت و ضمیمه |
 | `backend/app/schemas.py` | ورودی/خروجی Pydantic v2 و قیدها (طول‌ها، هزینه ≥ ۰، درصد ۰–۱۰۰) |
 | `backend/app/auth.py` | JWT، هش `pbkdf2_sha256`، وابستگی `require_roles` |
 | `backend/app/routers/requests.py` | ثبت درخواست، ضمیمه‌ها و **همه گذارهای چرخه کار** (نگاه به `docs/WORKFLOW.md`) |

@@ -8,7 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .auth import hash_password
 from .database import Base, SessionLocal, engine
-from .models import Role, User
+from .demo_data import seed_demo_requests
+from .models import Role, User, WorkRequest
 from .routers import attachments, auth_router, requests
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
@@ -40,6 +41,10 @@ async def lifespan(app: FastAPI):
                 )
             db.commit()
             print("کاربران نمونه ساخته شدند (رمز همه به‌جز مدیر: 123456)")
+        if db.query(WorkRequest).count() == 0:
+            count = seed_demo_requests(db)
+            db.commit()
+            print(f"{count} درخواست نمونه ساخته شد — یک رکورد برای هر مرحله چرخه کار")
     finally:
         db.close()
     yield
