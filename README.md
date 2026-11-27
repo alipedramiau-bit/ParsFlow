@@ -65,6 +65,7 @@
 
 | فایل | موضوع |
 |---|---|
+| [AGENTS.md](AGENTS.md) | راهنمای عامل‌های هوش مصنوعی — اجرا، قراردادهای کد و چک‌لیست |
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | ماشین وضعیت چرخه کار — جدول کامل گذارها و قواعد نقش‌ها |
 | [docs/API.md](docs/API.md) | مرجع کامل API — اندپوینت‌ها، بدنه‌های ورودی، خطاها و نمونه‌ها |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | استقرار توسعه و تک‌سرویسی، نمونه systemd و Nginx، چک‌لیست تولید |
@@ -90,6 +91,7 @@ wparsa/
 │   │       ├── auth_router.py # /api/auth/login , /api/auth/me
 │   │       ├── requests.py    # چرخه کار: ثبت، ضمیمه، اقدام مراحل
 │   │       └── attachments.py # دانلود ضمیمه
+│   ├── main.py                # لانچر اجرای مستقیم بک‌اند (python main.py)
 │   ├── requirements.txt
 │   └── uploads/               # فایل‌های ضمیمه (gitignored)
 ├── frontend/
@@ -100,6 +102,7 @@ wparsa/
 │   │   └── components/        # LoginPage, Dashboard, RequestForm, RequestDetail
 │   ├── index.html
 │   ├── vite.config.js         # پروکسی /api به پورت 8003 در حالت dev
+│   ├── .nvmrc                 # نسخه مرجع Node (18)
 │   └── package.json
 └── docs/
     ├── API.md                 # مرجع کامل API
@@ -117,9 +120,10 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # ویندوز: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8003
+python main.py                   # اجرای مستقیم بک‌اند روی پورت 8003
 ```
 
+- روش جایگزین برای توسعه با ری‌استارت خودکار: `uvicorn app.main:app --reload --port 8003`
 - مستندات تعاملی API: `http://localhost:8003/docs`
 - دیتابیس SQLite در `backend/wparsa.db` ساخته می‌شود (بدون نیاز به نصب دیتابیس).
 
@@ -127,6 +131,7 @@ uvicorn app.main:app --reload --port 8003
 
 ```bash
 cd frontend
+nvm use          # نسخه مرجع Node از .nvmrc (18) — به Node.js 18+ نیاز دارد
 npm install
 npm run dev      # http://localhost:5003 — درخواست‌های /api به پورت 8003 پروکسی می‌شوند
 ```
@@ -135,7 +140,7 @@ npm run dev      # http://localhost:5003 — درخواست‌های /api به �
 
 ```bash
 cd frontend && npm run build     # خروجی در frontend/dist
-cd ../backend && uvicorn app.main:app --host 0.0.0.0 --port 8003
+cd ../backend && python main.py   # کل برنامه با یک فرآیند روی پورت 8003
 ```
 
 اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با یک فرآیند بالا می‌آید: `http://localhost:8003`

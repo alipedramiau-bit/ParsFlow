@@ -12,10 +12,10 @@
 ## حالت توسعه (دو فرآیند)
 
 ```bash
-# ترمینال ۱ — بک‌اند روی 8003
+# ترمینال ۱ — بک‌اند روی 8003 (کافی است main.py اجرا شود)
 cd backend
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8003
+python main.py                   # یا برای ری‌استارت خودکار: uvicorn app.main:app --reload --port 8003
 
 # ترمینال ۲ — فرانت‌اند روی 5003 (هات‌ریلود)
 cd frontend
@@ -32,7 +32,7 @@ npm run dev     # http://localhost:5003 — درخواست‌های /api به 80
 ```bash
 cd frontend && npm run build        # خروجی: frontend/dist
 cd ../backend
-uvicorn app.main:app --host 0.0.0.0 --port 8003
+python main.py                      # معادل: uvicorn app.main:app --host 0.0.0.0 --port 8003
 ```
 
 سپس همه‌چیز از `http://localhost:8003` سرو می‌شود: صفحه ورود (React)، مسیرهای `/api/*` و Swagger در `/docs`. در اولین اجرا، دیتابیس SQLite و کاربران نمونه (مدیر: `WparsA / WparsA`) ساخته می‌شوند.
@@ -62,7 +62,7 @@ User=wparsa
 WorkingDirectory=/opt/wparsa/backend
 Environment=WPARSA_SECRET=<secret-ghavi-64-char>
 Environment=WPARSA_UPLOADS=/var/lib/wparsa/uploads
-ExecStart=/opt/wparsa/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8003
+ExecStart=/opt/wparsa/backend/.venv/bin/python main.py
 Restart=always
 RestartSec=3
 
@@ -104,7 +104,7 @@ server {
 }
 ```
 
-سرویس مستقل روی پورت `8003` در دسترس باقی می‌ماند؛ اگر می‌خواهید فقط از طریق Nginx دسترسی باشد، uvicorn را روی `127.0.0.1` اجرا کنید (`--host 127.0.0.1`).
+سرویس مستقل روی پورت `8003` در دسترس باقی می‌ماند؛ `python main.py` روی همه اینترفیس‌ها (`0.0.0.0`) گوش می‌دهد. اگر می‌خواهید فقط از طریق Nginx دسترسی باشد، به‌جای لانچر اجرا کنید: `uvicorn app.main:app --host 127.0.0.1 --port 8003`.
 
 ## چک‌لیست استقرار واقعی
 
@@ -138,3 +138,4 @@ sudo systemctl restart wparsa
 | تغییرات UI دیده نمی‌شود در حالت تولید | `npm run build` بعد از آخرین تغییر اجرا شده؟ فایل‌های `dist` تازه‌اند؟ |
 | خطای حجم فایل در آپلود | محدودیت سرور پروکسی (`client_max_body_size` در Nginx) بالاتر از ۲۰ مگابایت |
 | ورود می‌شود ولی توکن قبول نمی‌شود | `WPARSA_SECRET` بین ری‌استارت‌ها ثابت است؟ (تغییر کلید همه توکن‌ها را باطل می‌کند) |
+| `npm install` خطای incompatible engines می‌دهد | Node.js 18 یا بالاتر نصب کنید (`frontend/.nvmrc` — با `nvm use`) |

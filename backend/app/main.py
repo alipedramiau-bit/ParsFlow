@@ -72,3 +72,9 @@ def health():
 # اگر فرانت‌اند بیلد شده باشد، همان بک‌اند سرو می‌کند (استقرار تک‌سرویسی)
 if config.FRONTEND_DIST.exists():
     app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIST), html=True), name="frontend")
+
+# اجرای مستقیم: python -m app.main (از پوشه backend) — پورت مرجع ۸۰۰۳
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8003)

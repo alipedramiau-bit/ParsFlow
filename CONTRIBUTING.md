@@ -7,7 +7,7 @@
 ### پیش‌نیازها
 
 - Python **۳٫۱۲ یا بالاتر** برای بک‌اند
-- Node.js **۱۸ یا بالاتر** برای فرانت‌اند
+- Node.js **۱۸ یا بالاتر** برای فرانت‌اند (نسخه مرجع در `frontend/.nvmrc` و فیلد `engines` در `frontend/package.json` پین شده است)
 
 ### بک‌اند (پورت ۸۰۰۳)
 
@@ -16,9 +16,10 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # ویندوز: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8003
+python main.py                   # اجرای مستقیم بک‌اند — معادل uvicorn روی 0.0.0.0:8003
 ```
 
+- برای ری‌استارت خودکار در توسعه: `uvicorn app.main:app --reload --port 8003` (لانچر `main.py` بدون reload است).
 - مستندات تعاملی (Swagger) در `http://localhost:8003/docs` بالا می‌آید — ابزار اصلی تست دستی اندپوینت‌ها همین است.
 - در اولین اجرا دیتابیس `backend/wparsa.db` و کاربران نمونه ساخته می‌شوند: مدیر `WparsA / WparsA` و بقیه با رمز `123456`.
 
@@ -26,6 +27,7 @@ uvicorn app.main:app --reload --port 8003
 
 ```bash
 cd frontend
+nvm use          # نسخه مرجع Node از .nvmrc (18)
 npm install
 npm run dev      # http://localhost:5003 — درخواست‌های /api به پورت 8003 پروکسی می‌شوند
 ```

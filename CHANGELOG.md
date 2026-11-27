@@ -4,6 +4,18 @@
 
 قالب این فایل بر اساس [Keep a Changelog](https://keepachangelog.com/fa/1.1.0/) و نسخه‌گذاری بر اساس [Semantic Versioning](https://semver.org/lang/fa/) است. برای جزئیات هر تغییر به کامیت‌های مربوط در مخزن مراجعه کنید.
 
+## [1.0.2] - 2026-11-25
+
+### افزوده شد
+
+- `AGENTS.md` — راهنمای رسمی عامل‌های هوش مصنوعی: شناسنامه پروژه، روش اجرا، نقشه فایل‌ها، قراردادهای طلایی کد، قاعده مستندسازی همگام و چک‌لیست پیش از کامیت.
+- **اجرای مستقیم بک‌اند:** لانچر `backend/main.py` — کافی است از پوشه backend دستور `python main.py` اجرا شود (معادل `uvicorn app.main:app --host 0.0.0.0 --port 8003`)؛ بلوک `__main__` در `app/main.py` نیز `python -m app.main` را ممکن می‌کند.
+- **پایه Node.js 18 در فرانت‌اند:** فیلد `engines.node: ">=18.0.0"` در `frontend/package.json` و فایل `frontend/.nvmrc` (نسخه 18).
+
+### تغییر یافته
+
+- کامندهای اجرا در `README.md`، `CONTRIBUTING.md` و `docs/DEPLOYMENT.md` به `python main.py` به‌عنوان روش اصلی تغییر کرد؛ کامند `uvicorn --reload` برای توسعه و `uvicorn --host 127.0.0.1` برای اجرای پشت Nginx به‌عنوان جایگزین حفظ شد.
+
 ## [1.0.1] - 2026-11-25
 
 ### تغییر یافته
@@ -33,5 +45,6 @@
 - **استقرار تک‌سرویسی**: در صورت وجود بیلد فرانت‌اند (`frontend/dist`)، همان سرور FastAPI آن را روی پورت `8003` سرو می‌کند.
 - محیط‌های پیکربندی: `WPARSA_SECRET`، `WPARSA_DB`، `WPARSA_UPLOADS`، `WPARSA_TOKEN_MINUTES`.
 
+[1.0.2]: https://github.com/alipedramiau-bit/wparsa/compare/dc266a3...v1.0.2
 [1.0.1]: https://github.com/alipedramiau-bit/wparsa/compare/c5b1ac6...037ee12
 [1.0.0]: https://github.com/alipedramiau-bit/wparsa/commit/c5b1ac6
