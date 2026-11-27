@@ -134,8 +134,10 @@ python main.py                   # اجرای مستقیم بک‌اند روی 
 cd frontend
 nvm use          # نسخه مرجع Node از .nvmrc (18) — به Node.js 18+ نیاز دارد
 npm install
-npm run dev      # http://localhost:5003 — درخواست‌های /api به پورت 8003 پروکسی می‌شوند
+npm run dev      # روی 0.0.0.0:5003 گوش می‌دهد — از localhost و از طریق NAT با IP عمومی
 ```
+
+- سرور توسعه روی همه اینترفیس‌ها (`0.0.0.0`) گوش می‌دهد تا با NAT و IP عمومی هم قابل دسترسی باشد؛ برای دسترسی با دامنه (نه IP)، `server.allowedHosts` در `frontend/vite.config.js` را تنظیم کنید.
 
 ## استقرار تک‌سرویسی (Production)
 
