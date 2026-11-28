@@ -4,7 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .models import Priority, Role, Status
+from .models import Priority, Role, Section, Status
 
 
 class UserOut(BaseModel):
@@ -14,6 +14,24 @@ class UserOut(BaseModel):
     username: str
     full_name: str
     role: Role
+    is_active: bool
+    sections: list[Section] = []
+
+
+class UserCreate(BaseModel):
+    """تعریف کاربر جدید توسط منیجر — دسترسی از طریق فهرست بخش‌ها تعیین می‌شود"""
+
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
+    password: str = Field(min_length=6, max_length=128)
+    full_name: str = Field(min_length=2, max_length=120)
+    sections: list[Section] = []
+
+
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    password: Optional[str] = Field(None, min_length=6, max_length=128)
+    sections: Optional[list[Section]] = None
+    is_active: Optional[bool] = None
 
 
 class TokenOut(BaseModel):
@@ -57,7 +75,6 @@ class RequestBrief(BaseModel):
     org_name: str
     priority: Priority
     status: Status
-    progress_pct: float
     estimated_cost: Optional[int] = None
     created_at: datetime
     updated_at: datetime
@@ -66,24 +83,30 @@ class RequestBrief(BaseModel):
 
 class RequestOut(RequestBrief):
     description: str
-    equipment_note: Optional[str] = None
+    sales_note: Optional[str] = None
+    warehouse_note: Optional[str] = None
     technical_note: Optional[str] = None
     finance_note: Optional[str] = None
-    office_note: Optional[str] = None
+    final_note: Optional[str] = None
     attachments: list[AttachmentOut] = []
     logs: list[LogOut] = []
 
 
-# ---------- ورودی اقدامات هر مرحله ----------
+# ---------- ورودی اقدامات هر بخش ----------
 
 
 class SubmitIn(BaseModel):
-    note: str = ""
+    note: str = Field("", max_length=2000)
+
+
+class SalesIn(BaseModel):
+    approve: bool = True
+    note: str = Field("", max_length=2000)
 
 
 class WarehouseIn(BaseModel):
     approve: bool = True
-    equipment_note: str = Field("", max_length=2000)
+    note: str = Field("", max_length=2000)
 
 
 class TechnicalIn(BaseModel):
@@ -97,16 +120,11 @@ class FinanceIn(BaseModel):
     note: str = Field("", max_length=2000)
 
 
-class ProgressIn(BaseModel):
-    progress_pct: float = Field(..., ge=0, le=100)
-    note: str = Field("", max_length=2000)
-
-
-class OfficeIn(BaseModel):
+class FinalIn(BaseModel):
     approve: bool = True
-    final_progress_pct: float = Field(..., ge=0, le=100)
     note: str = Field("", max_length=2000)
 
 
 class RejectIn(BaseModel):
+    """رد درخواست توسط کارشناس ثبت (انصراف از درخواست اولیه)"""
     note: str = Field(..., min_length=1, max_length=2000)

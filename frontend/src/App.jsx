@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api, getToken, setToken, clearToken } from './api'
-import { ROLE_LABELS } from './labels'
+import { ROLE_LABELS, SECTION_SHORT } from './labels'
 import LoginPage from './components/LoginPage'
 import Dashboard from './components/Dashboard'
 import RequestForm from './components/RequestForm'
 import RequestDetail from './components/RequestDetail'
+import UserManagement from './components/UserManagement'
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -35,6 +36,15 @@ export default function App() {
       />
     )
 
+  const isManager = user.role === 'manager'
+  const canCreate = isManager || (user.sections || []).includes('initial')
+  const sectionsText =
+    isManager
+      ? 'دسترسی به همه بخش‌ها'
+      : (user.sections || []).length > 0
+        ? 'بخش‌ها: ' + (user.sections || []).map((s) => SECTION_SHORT[s] || s).join('، ')
+        : 'بدون دسترسی به بخش‌ها'
+
   let page
   if (view.name === 'new')
     page = (
@@ -46,6 +56,8 @@ export default function App() {
     )
   else if (view.name === 'detail')
     page = <RequestDetail user={user} id={view.id} onBack={() => setView({ name: 'dashboard' })} />
+  else if (view.name === 'users')
+    page = <UserManagement user={user} onBack={() => setView({ name: 'dashboard' })} />
   else page = <Dashboard user={user} onOpen={(id) => setView({ name: 'detail', id })} onNew={() => setView({ name: 'new' })} />
 
   return (
@@ -62,7 +74,12 @@ export default function App() {
           <button className={view.name === 'dashboard' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'dashboard' })}>
             داشبورد
           </button>
-          {(user.role === 'requester' || user.role === 'admin') && (
+          {isManager && (
+            <button className={view.name === 'users' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'users' })}>
+              مدیریت کاربران
+            </button>
+          )}
+          {canCreate && (
             <button className={view.name === 'new' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'new' })}>
               + درخواست جدید
             </button>
@@ -72,7 +89,9 @@ export default function App() {
           <div className="avatar">{(user.full_name || '؟').trim()[0]}</div>
           <div className="usermeta">
             <div className="uname">{user.full_name}</div>
-            <div className="urole">{ROLE_LABELS[user.role]}</div>
+            <div className="urole">
+              {ROLE_LABELS[user.role]} — {sectionsText}
+            </div>
           </div>
           <button
             className="logout"

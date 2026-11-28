@@ -1,37 +1,49 @@
 /** برچسب‌ها و ابزارهای نمایش فارسی */
 
 export const STATUS_LABELS = {
-  draft: 'درخواست اولیه',
-  pending_approval: 'در انتظار تایید درخواست‌کننده',
-  warehouse: 'انبار — تامین تجهیزات',
-  technical: 'واحد فنی — نظارت و تایید',
-  finance: 'واحد مالی — برآورد هزینه',
-  executing: 'در دست اجرا — مجریان',
-  office_review: 'بررسی دفتر شرکت — تحویل نهایی',
-  completed: 'تحویل نهایی شده',
+  initial: 'درخواست اولیه',
+  sales: 'دپارتمان فروش',
+  warehouse: 'دپارتمان انبار',
+  technical: 'دپارتمان فنی',
+  finance: 'دپارتمان مالی',
+  final_approval: 'تائید نهایی',
+  completed: 'تائید و تکمیل‌شده',
   rejected: 'رد شده',
 }
 
 export const STATUS_COLORS = {
-  draft: '#64748b',
-  pending_approval: '#d97706',
+  initial: '#64748b',
+  sales: '#d97706',
   warehouse: '#0891b2',
   technical: '#7c3aed',
   finance: '#c026d3',
-  executing: '#2563eb',
-  office_review: '#4f46e5',
+  final_approval: '#4f46e5',
   completed: '#16a34a',
   rejected: '#dc2626',
 }
 
-export const ROLE_LABELS = {
-  admin: 'مدیر سیستم',
-  requester: 'درخواست‌کننده',
+/** شش بخش چرخه کار — دامنه دسترسی کاربران را منیجر تعیین می‌کند */
+export const SECTION_LABELS = {
+  initial: '۱. درخواست اولیه',
+  sales: '۲. دپارتمان فروش',
+  warehouse: '۳. دپارتمان انبار',
+  technical: '۴. دپارتمان فنی',
+  finance: '۵. دپارتمان مالی',
+  final: '۶. تائید نهایی',
+}
+
+export const SECTION_SHORT = {
+  initial: 'درخواست اولیه',
+  sales: 'فروش',
   warehouse: 'انبار',
-  technical: 'واحد فنی',
-  finance: 'واحد مالی',
-  executor: 'مجری',
-  office: 'دفتر شرکت',
+  technical: 'فنی',
+  finance: 'مالی',
+  final: 'تائید نهایی',
+}
+
+export const ROLE_LABELS = {
+  manager: 'منیجر سامانه',
+  user: 'کاربر',
 }
 
 export const PRIORITY_LABELS = {
@@ -48,30 +60,25 @@ export const PRIORITY_COLORS = {
   urgent: '#dc2626',
 }
 
-/** مراحل اصلی چرخه کار به‌ترتیب — برای نمایش گام‌به‌گام */
-export const STAGES = [
-  'draft',
-  'pending_approval',
-  'warehouse',
-  'technical',
-  'finance',
-  'executing',
-  'office_review',
-  'completed',
-]
+/** شش بخش اصلی چرخه کار به‌ترتیب — برای نمایش گام‌به‌گام */
+export const STAGES = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final_approval']
 
 export const ACTION_LABELS = {
-  create: 'ثبت درخواست',
-  submit: 'ارسال برای تایید',
-  approve: 'تایید شروع چرخه',
-  reject: 'رد درخواست',
+  create: 'ثبت درخواست اولیه',
+  submit: 'ارسال به دپارتمان فروش',
+  sales: 'تایید فروش',
   warehouse: 'تامین تجهیزات (انبار)',
   technical: 'تایید فنی',
-  finance: 'برآورد هزینه (مالی)',
-  progress: 'ثبت پیشرفت',
-  final_submit: 'اعلام اتمام کار',
-  office: 'تحویل نهایی (دفتر)',
-  office_return: 'بازگشت برای رفع نقص',
+  finance: 'برآورد و تایید مالی',
+  final: 'تائید نهایی',
+  reject: 'رد درخواست',
+}
+
+/** آیا کاربر به این بخش دسترسی دارد؟ (منیجر همه‌جا مجاز است) */
+export function hasSection(user, section) {
+  if (!user) return false
+  if (user.role === 'manager') return true
+  return (user.sections || []).includes(section)
 }
 
 export function fmtMoney(n) {

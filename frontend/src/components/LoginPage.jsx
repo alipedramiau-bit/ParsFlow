@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { api, setToken } from '../api'
 
 const DEMO_ACCOUNTS = [
-  { username: 'requester', password: '123456', label: 'درخواست‌کننده', name: 'رضا محمدی' },
-  { username: 'warehouse', password: '123456', label: 'انبار', name: 'علی اکبری' },
-  { username: 'technical', password: '123456', label: 'واحد فنی', name: 'سمیرا کریمی' },
-  { username: 'finance', password: '123456', label: 'واحد مالی', name: 'محسن رضایی' },
-  { username: 'executor', password: '123456', label: 'مجری', name: 'حسین نادری' },
-  { username: 'office', password: '123456', label: 'دفتر شرکت', name: 'مریم صادقی' },
-  { username: 'WparsA', password: 'WparsA', label: 'مدیر سیستم', name: 'مدیر' },
+  { username: 'manager', password: 'WparsA', label: 'منیجر سامانه', name: 'مدیریت کاربران' },
+  { username: 'requester', password: '123456', label: 'درخواست اولیه', name: 'رضا محمدی' },
+  { username: 'sales', password: '123456', label: 'دپارتمان فروش', name: 'نازگل هدایتی' },
+  { username: 'warehouse', password: '123456', label: 'دپارتمان انبار', name: 'علی اکبری' },
+  { username: 'technical', password: '123456', label: 'دپارتمان فنی', name: 'سمیرا کریمی' },
+  { username: 'finance', password: '123456', label: 'دپارتمان مالی', name: 'محسن رضایی' },
+  { username: 'approver', password: '123456', label: 'تائید نهایی', name: 'مریم صادقی' },
+  { username: 'multitask', password: '123456', label: 'کاربر چندبخشی', name: 'فروش + مالی' },
 ]
 
 export default function LoginPage({ onLogin }) {
@@ -42,12 +43,12 @@ export default function LoginPage({ onLogin }) {
         <h1>وپارسا</h1>
         <p>سامانه مدیریت چرخه کار پروژه‌های زیرساختی</p>
         <ul className="flowchips">
-          <li>ثبت درخواست با ضمیمه</li>
-          <li>انبار</li>
-          <li>واحد فنی</li>
-          <li>واحد مالی</li>
-          <li>مجریان</li>
-          <li>تحویل نهایی</li>
+          <li>۱. درخواست اولیه</li>
+          <li>۲. دپارتمان فروش</li>
+          <li>۳. دپارتمان انبار</li>
+          <li>۴. دپارتمان فنی</li>
+          <li>۵. دپارتمان مالی</li>
+          <li>۶. تائید نهایی</li>
         </ul>
       </div>
 
@@ -78,6 +79,7 @@ export default function LoginPage({ onLogin }) {
                 }}
               >
                 <span className="drole">{a.label}</span>
+                <span className="dname">{a.name}</span>
                 <span className="duser">{a.username} / {a.password}</span>
               </button>
             ))}

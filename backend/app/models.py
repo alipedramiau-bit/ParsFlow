@@ -6,8 +6,8 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     Enum as SAEnum,
-    Float,
     ForeignKey,
+    JSON,
     String,
     Text,
 )
@@ -21,25 +21,30 @@ def utcnow():
 
 
 class Role(str, enum.Enum):
-    admin = "admin"              # مدیر سیستم
-    requester = "requester"      # درخواست‌کننده / کارفرما
-    warehouse = "warehouse"      # انبار
-    technical = "technical"      # واحد فنی
-    finance = "finance"          # واحد مالی
-    executor = "executor"        # افراد مجری
-    office = "office"            # دفتر شرکت
+    manager = "manager"  # منیجر — مدیریت کاربران و دسترسی‌ها + مشاهده همه‌چیز
+    user = "user"        # کاربر عادی — دسترسی بر اساس بخش‌های تعیین‌شده توسط منیجر
+
+
+class Section(str, enum.Enum):
+    """بخش‌های چرخه کار — هم مرحله کار هستند و هم دامنه دسترسی کاربران"""
+
+    initial = "initial"      # ۱. درخواست اولیه
+    sales = "sales"          # ۲. دپارتمان فروش
+    warehouse = "warehouse"  # ۳. دپارتمان انبار
+    technical = "technical"  # ۴. دپارتمان فنی
+    finance = "finance"      # ۵. دپارتمان مالی
+    final = "final"          # ۶. تائید نهایی
 
 
 class Status(str, enum.Enum):
-    draft = "draft"                      # درخواست اولیه (ممکن است ناقص باشد)
-    pending_approval = "pending_approval"  # در انتظار تایید درخواست‌کننده
-    warehouse = "warehouse"              # مرحله ۱: انبار — تامین تجهیزات
-    technical = "technical"              # مرحله ۲: واحد فنی — نظارت و تایید
-    finance = "finance"                  # مرحله ۳: واحد مالی — برآورد هزینه
-    executing = "executing"              # مرحله ۴: در دست اجرا توسط مجریان
-    office_review = "office_review"      # مرحله ۵: سنجش دفتر شرکت و تحویل نهایی
-    completed = "completed"              # تحویل نهایی شد
-    rejected = "rejected"                # رد شده (در یکی از مراحل)
+    initial = "initial"                  # ۱. درخواست اولیه — در دست کارشناس ثبت
+    sales = "sales"                      # ۲. در دپارتمان فروش
+    warehouse = "warehouse"              # ۳. در دپارتمان انبار
+    technical = "technical"              # ۴. در دپارتمان فنی
+    finance = "finance"                  # ۵. در دپارتمان مالی
+    final_approval = "final_approval"    # ۶. در انتظار تائید نهایی
+    completed = "completed"              # تائید نهایی شد — چرخه کامل شد
+    rejected = "rejected"                # رد شده (در یکی از بخش‌ها)
 
 
 class Priority(str, enum.Enum):
@@ -56,7 +61,13 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
     full_name: Mapped[str] = mapped_column(String(120))
-    role: Mapped[Role] = mapped_column(SAEnum(Role))
+    role: Mapped[Role] = mapped_column(SAEnum(Role), default=Role.user)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    sections: Mapped[list[str]] = mapped_column(JSON, default=list)  # بخش‌های مجاز کاربر
+
+    def has_section(self, *sections: Section) -> bool:
+        """آیا کاربر به حداقل یکی از بخش‌های داده‌شده دسترسی دارد؟"""
+        return any(s.value in (self.sections or []) for s in sections)
 
 
 class WorkRequest(Base):
@@ -67,13 +78,13 @@ class WorkRequest(Base):
     org_name: Mapped[str] = mapped_column(String(200))  # سازمان درخواست‌دهنده
     description: Mapped[str] = mapped_column(Text, default="")
     priority: Mapped[Priority] = mapped_column(SAEnum(Priority), default=Priority.normal)
-    status: Mapped[Status] = mapped_column(SAEnum(Status), default=Status.draft)
-    progress_pct: Mapped[float] = mapped_column(Float, default=0.0)
-    estimated_cost: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # ریال
-    equipment_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # توضیح انبار
-    technical_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # نظر واحد فنی
-    finance_note: Mapped[str | None] = mapped_column(Text, nullable=True)    # توضیح واحد مالی
-    office_note: Mapped[str | None] = mapped_column(Text, nullable=True)     # نظر دفتر شرکت
+    status: Mapped[Status] = mapped_column(SAEnum(Status), default=Status.initial)
+    estimated_cost: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # ریال — در بخش مالی ثبت می‌شود
+    sales_note: Mapped[str | None] = mapped_column(Text, nullable=True)      # توضیح دپارتمان فروش
+    warehouse_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # توضیح دپارتمان انبار
+    technical_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # نظر دپارتمان فنی
+    finance_note: Mapped[str | None] = mapped_column(Text, nullable=True)    # توضیح دپارتمان مالی
+    final_note: Mapped[str | None] = mapped_column(Text, nullable=True)      # نظر تائید نهایی
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -103,7 +114,7 @@ class Attachment(Base):
 
 
 class StageLog(Base):
-    """تاریخچه حرکت درخواست بین مراحل چرخه کار"""
+    """تاریخچه حرکت درخواست بین بخش‌های چرخه کار"""
 
     __tablename__ = "stage_logs"
 

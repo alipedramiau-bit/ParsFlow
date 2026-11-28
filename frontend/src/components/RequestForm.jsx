@@ -46,9 +46,9 @@ export default function RequestForm({ user, onBack, onCreated }) {
     <div className="narrow">
       <div className="pagehead">
         <div>
-          <h1>ثبت درخواست شروع چرخه کار</h1>
+          <h1>ثبت درخواست اولیه</h1>
           <p className="muted">
-            درخواست سازمان می‌تواند در این مرحله ناقص باشد؛ پس از تایید درخواست‌کننده، چرخه واقعی با ارجاع به انبار آغاز می‌شود.
+            درخواست در بخش «درخواست اولیه» ثبت می‌شود و می‌تواند ناقص باشد؛ پس از ارسال، به دپارتمان فروش ارجاع می‌یابد.
           </p>
         </div>
         <button className="btn ghost" onClick={onBack}>
@@ -80,7 +80,6 @@ export default function RequestForm({ user, onBack, onCreated }) {
 
         <label>شرح درخواست</label>
         <textarea rows={5} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="شرح کار، محدوده، هرگونه اطلاعات موجود (می‌تواند ناقص باشد)…" />
-
         <label>ضمیمه‌ها (مستندات، نقشه، صورت‌مجلس و…)</label>
         <input type="file" multiple onChange={pickFiles} className="fileinput" />
         {files.length > 0 && (

@@ -11,7 +11,26 @@ import {
   fmtDate,
   fmtMoney,
   fmtSize,
+  hasSection,
 } from '../labels'
+
+const STAGE_SHORT = {
+  initial: 'درخواست اولیه',
+  sales: 'فروش',
+  warehouse: 'انبار',
+  technical: 'فنی',
+  finance: 'مالی',
+  final_approval: 'تائید نهایی',
+}
+
+const STAGE_ACTOR = {
+  initial: 'کارشناس ثبت',
+  sales: 'دپارتمان فروش',
+  warehouse: 'دپارتمان انبار',
+  technical: 'دپارتمان فنی',
+  finance: 'دپارتمان مالی',
+  final_approval: 'کارشناس تائید نهایی',
+}
 
 export default function RequestDetail({ user, id, onBack }) {
   const [req, setReq] = useState(null)
@@ -21,17 +40,17 @@ export default function RequestDetail({ user, id, onBack }) {
 
   // فیلدهای اقدام‌ها
   const [note, setNote] = useState('')
-  const [equipmentNote, setEquipmentNote] = useState('')
   const [estCost, setEstCost] = useState('')
-  const [pct, setPct] = useState('')
-  const [finalPct, setFinalPct] = useState('')
   const [upFiles, setUpFiles] = useState([])
 
-  async function load() {
+  async function load(showErr = true) {
     try {
       setReq(await api(`/requests/${id}`))
+      setError('')
+      return true
     } catch (e) {
-      setError(e.message)
+      if (showErr) setError(e.message)
+      return false
     }
   }
 
@@ -43,11 +62,10 @@ export default function RequestDetail({ user, id, onBack }) {
   if (error && !req) return <div className="alert error">{error}</div>
   if (!req) return <div className="boot">در حال دریافت جزئیات…</div>
 
-  const admin = user.role === 'admin'
+  const isManager = user.role === 'manager'
   const isOwner = req.creator && req.creator.id === user.id
-  const ownerOrAdmin = isOwner || admin
-  const canUpload = ownerOrAdmin && !['completed', 'rejected'].includes(req.status)
-  const active = req.status !== 'completed' && req.status !== 'rejected'
+  const canUpload = (isManager || isOwner) && !['completed', 'rejected'].includes(req.status)
+  const active = !['completed', 'rejected'].includes(req.status)
   const lastReject = [...req.logs].reverse().find((l) => l.action === 'reject')
 
   async function run(url, body, successMsg) {
@@ -57,8 +75,14 @@ export default function RequestDetail({ user, id, onBack }) {
     try {
       await api(url, { method: 'POST', body })
       setNote('')
-      setMsg(successMsg)
-      await load()
+      const ok = await load(false)
+      if (ok) {
+        setMsg(successMsg)
+      } else {
+        // پس از اقدام، درخواست به بخش بعدی رفته و از دید این کاربر خارج شده است
+        setMsg(successMsg + ' — درخواست از دید شما خارج شد؛ بازگشت به داشبورد…')
+        setTimeout(onBack, 1600)
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -88,16 +112,24 @@ export default function RequestDetail({ user, id, onBack }) {
     }
   }
 
-  function rejectWithNote(url) {
+  function rejectWithNote(url, hint) {
     if (!note.trim()) {
-      setError('برای رد کردن، ثبت دلیل الزامی است')
+      setError(hint || 'برای رد کردن، ثبت دلیل الزامی است')
       return
     }
-    run(url, { note }, 'درخواست رد شد')
+    run(url, { approve: false, note }, 'درخواست رد شد')
+  }
+
+  function withdraw() {
+    if (!note.trim()) {
+      setError('برای انصراف، ثبت دلیل الزامی است')
+      return
+    }
+    run(`/requests/${id}/reject`, { note }, 'درخواست رد شد')
   }
 
   const stageIdx = STAGES.indexOf(req.status)
-  const pctNum = Math.round(req.progress_pct)
+  const isCurrent = (section, status) => req.status === status && hasSection(user, section)
 
   return (
     <div className="detail">
@@ -130,14 +162,19 @@ export default function RequestDetail({ user, id, onBack }) {
           )}
         </div>
       )}
+      {req.status === 'completed' && (
+        <div className="alert success">
+          <strong>چرخه کار با تائید نهایی کامل شد.</strong> {req.final_note && <span> — {req.final_note}</span>}
+        </div>
+      )}
 
-      {/* نوار مراحل چرخه کار */}
+      {/* نوار بخش‌های چرخه کار */}
       {stageIdx >= 0 ? (
         <div className="stepper card">
           {STAGES.map((s, i) => (
             <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
               <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
-              <div className="steplabel">{shortLabel(s)}</div>
+              <div className="steplabel">{STAGE_SHORT[s]}</div>
               <div className="connector" />
             </div>
           ))}
@@ -152,7 +189,9 @@ export default function RequestDetail({ user, id, onBack }) {
         <div className="infogrid">
           <div>
             <span className="ilabel">ثبت‌کننده</span>
-            <span>{req.creator ? req.creator.full_name : '—'} ({ROLE_LABELS[req.creator?.role] || '—'})</span>
+            <span>
+              {req.creator ? req.creator.full_name : '—'} ({ROLE_LABELS[req.creator?.role] || '—'})
+            </span>
           </div>
           <div>
             <span className="ilabel">اولویت</span>
@@ -169,44 +208,43 @@ export default function RequestDetail({ user, id, onBack }) {
             <span>{fmtDate(req.updated_at)}</span>
           </div>
           <div>
-            <span className="ilabel">برآورد هزینه (واحد مالی)</span>
+            <span className="ilabel">برآورد هزینه (دپارتمان مالی)</span>
             <span className="strong">{fmtMoney(req.estimated_cost)}</span>
-          </div>
-          <div>
-            <span className="ilabel">درصد پیشرفت</span>
-            <span className="strong">{pctNum.toLocaleString('fa-IR')}٪</span>
           </div>
         </div>
         {req.description && <p className="desc">{req.description}</p>}
-        <div className="progressbar">
-          <div className="fill" style={{ width: req.progress_pct + '%' }} />
-        </div>
       </div>
 
-      {/* یادداشت‌های واحدها */}
+      {/* یادداشت‌های بخش‌ها */}
       <div className="notes">
-        {req.equipment_note && (
+        {req.sales_note && (
           <div className="card note">
-            <h3>📦 گزارش انبار</h3>
-            <p>{req.equipment_note}</p>
+            <h3>🛒 گزارش دپارتمان فروش</h3>
+            <p>{req.sales_note}</p>
+          </div>
+        )}
+        {req.warehouse_note && (
+          <div className="card note">
+            <h3>📦 گزارش دپارتمان انبار</h3>
+            <p>{req.warehouse_note}</p>
           </div>
         )}
         {req.technical_note && (
           <div className="card note">
-            <h3>🔧 نظر واحد فنی</h3>
+            <h3>🔧 نظر دپارتمان فنی</h3>
             <p>{req.technical_note}</p>
           </div>
         )}
         {req.finance_note && (
           <div className="card note">
-            <h3>💰 توضیح واحد مالی</h3>
+            <h3>💰 توضیح دپارتمان مالی</h3>
             <p>{req.finance_note}</p>
           </div>
         )}
-        {req.office_note && (
+        {req.final_note && (
           <div className="card note">
-            <h3>🏢 نظر دفتر شرکت</h3>
-            <p>{req.office_note}</p>
+            <h3>✅ نظر تائید نهایی</h3>
+            <p>{req.final_note}</p>
           </div>
         )}
       </div>
@@ -237,66 +275,67 @@ export default function RequestDetail({ user, id, onBack }) {
         )}
       </div>
 
-      {/* پنل اقدام — فقط برای نقش مربوطه در مرحله مربوطه */}
+      {/* پنل اقدام — فقط برای بخش مربوطه در مرحله مربوطه */}
       {active && (
         <div className="card actioncard">
           <h2>اقدام‌های شما</h2>
 
-          {/* ۱. ارسال درخواست اولیه */}
-          {ownerOrAdmin && req.status === 'draft' && (
+          {/* بخش ۱: درخواست اولیه */}
+          {(isManager || isOwner) && req.status === 'initial' && (
             <div className="actionbox">
-              <p className="actionhint">این درخواست در حالت اولیه است. پس از تکمیل اطلاعات (و افزودن ضمیمه‌ها) آن را برای تایید ارسال کنید.</p>
+              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. پس از تکمیل اطلاعات آن را به دپارتمان فروش ارسال کنید یا از درخواست انصراف دهید.</p>
               <textarea rows={2} placeholder="یادداشت (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
-              <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/submit`, { note }, 'درخواست برای تایید ارسال شد')}>
-                ارسال برای تایید درخواست‌کننده
-              </button>
+              <div className="btngroup">
+                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/submit`, { note }, 'درخواست به دپارتمان فروش ارسال شد')}>
+                  ارسال به دپارتمان فروش
+                </button>
+                <button className="btn danger" disabled={busy} onClick={withdraw}>
+                  ✗ انصراف از درخواست
+                </button>
+              </div>
             </div>
           )}
 
-          {/* ۲. تایید/رد شروع چرخه */}
-          {ownerOrAdmin && req.status === 'pending_approval' && (
+          {/* بخش ۲: دپارتمان فروش */}
+          {isCurrent('sales', 'sales') && (
             <div className="actionbox">
-              <p className="actionhint">با تایید شما، چرخه کار واقعی آغاز می‌شود و درخواست به انبار ارجاع می‌یابد.</p>
-              <textarea rows={2} placeholder="یادداشت (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
+              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید؛ با تایید به دپارتمان انبار ارجاع می‌شود.</p>
+              <textarea rows={3} placeholder="نتیجه بررسی فروش…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/approve`, { note }, 'تایید شد؛ درخواست به انبار ارجاع یافت')}>
-                  ✓ تایید و شروع چرخه کار
+                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/sales`, { approve: true, note }, 'تایید شد؛ ارجاع به دپارتمان انبار')}>
+                  ✓ تایید → دپارتمان انبار
                 </button>
-                <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/reject`)}>
+                <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/sales`)}>
                   ✗ رد درخواست
                 </button>
               </div>
             </div>
           )}
 
-          {/* ۳. انبار */}
-          {(admin || user.role === 'warehouse') && req.status === 'warehouse' && (
+          {/* بخش ۳: دپارتمان انبار */}
+          {isCurrent('warehouse', 'warehouse') && (
             <div className="actionbox">
-              <p className="actionhint">میزان تامین تجهیزات را ثبت و درخواست را به واحد فنی ارجاع دهید.</p>
-              <textarea rows={3} placeholder="فهرست تجهیزات تامین‌شده / توضیحات…" value={equipmentNote} onChange={(e) => setEquipmentNote(e.target.value)} />
+              <p className="actionhint">میزان تامین تجهیزات را ثبت و درخواست را به دپارتمان فنی ارجاع دهید.</p>
+              <textarea rows={3} placeholder="فهرست تجهیزات تامین‌شده / توضیحات…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => run(`/requests/${id}/warehouse`, { approve: true, equipment_note: equipmentNote }, 'تامین ثبت شد؛ ارجاع به واحد فنی')}
-                >
-                  ✓ تامین شد → واحد فنی
+                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note }, 'تامین ثبت شد؛ ارجاع به دپارتمان فنی')}>
+                  ✓ تامین شد → دپارتمان فنی
                 </button>
-                <button className="btn danger" disabled={busy} onClick={() => run(`/requests/${id}/warehouse`, { approve: false, equipment_note: equipmentNote }, 'درخواست رد شد')}>
+                <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/warehouse`)}>
                   ✗ امکان تامین نیست
                 </button>
               </div>
             </div>
           )}
 
-          {/* ۴. واحد فنی */}
-          {(admin || user.role === 'technical') && req.status === 'technical' && (
+          {/* بخش ۴: دپارتمان فنی */}
+          {isCurrent('technical', 'technical') && (
             <div className="actionbox">
-              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه نظارت بر کار را ثبت کنید.</p>
+              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید؛ با تایید به دپارتمان مالی ارجاع می‌شود.</p>
               <textarea rows={3} placeholder="نظر فنی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/technical`, { approve: true, note }, 'تایید فنی ثبت شد؛ ارجاع به واحد مالی')}>
-                  ✓ تایید → واحد مالی
+                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/technical`, { approve: true, note }, 'تایید فنی ثبت شد؛ ارجاع به دپارتمان مالی')}>
+                  ✓ تایید → دپارتمان مالی
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/technical`)}>
                   ✗ رد درخواست
@@ -305,10 +344,10 @@ export default function RequestDetail({ user, id, onBack }) {
             </div>
           )}
 
-          {/* ۵. واحد مالی */}
-          {(admin || user.role === 'finance') && req.status === 'finance' && (
+          {/* بخش ۵: دپارتمان مالی */}
+          {isCurrent('finance', 'finance') && (
             <div className="actionbox">
-              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید؛ با تایید، پروژه به مجریان واگذار می‌شود.</p>
+              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید؛ با تایید، درخواست به مرحله تائید نهایی می‌رود.</p>
               <label className="inlabel">برآورد هزینه (ریال) <span className="req">*</span></label>
               <input type="number" min="0" placeholder="مثال: 1850000000" value={estCost} onChange={(e) => setEstCost(e.target.value)} className="ltr" />
               <textarea rows={2} placeholder="توضیح برآورد (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -316,9 +355,9 @@ export default function RequestDetail({ user, id, onBack }) {
                 <button
                   className="btn primary"
                   disabled={busy || estCost === ''}
-                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note }, 'برآورد ثبت شد؛ ارجاع به مجریان')}
+                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note }, 'برآورد ثبت شد؛ ارجاع به تائید نهایی')}
                 >
-                  ✓ ثبت برآورد و ارجاع به مجریان
+                  ✓ ثبت برآورد → تائید نهایی
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/finance`)}>
                   ✗ رد درخواست
@@ -327,65 +366,32 @@ export default function RequestDetail({ user, id, onBack }) {
             </div>
           )}
 
-          {/* ۶. مجریان */}
-          {(admin || user.role === 'executor') && req.status === 'executing' && (
+          {/* بخش ۶: تائید نهایی */}
+          {isCurrent('final', 'final_approval') && (
             <div className="actionbox">
-              <p className="actionhint">پیشرفت کار را به‌طور دوره‌ای ثبت کنید؛ پس از اتمام، کار را برای سنجش نهایی به دفتر شرکت ارجاع دهید.</p>
-              <label className="inlabel">درصد پیشرفت جدید</label>
-              <input type="number" min="0" max="100" placeholder="۰ تا ۱۰۰" value={pct} onChange={(e) => setPct(e.target.value)} className="ltr" />
-              <textarea rows={2} placeholder="شرح اقدامات انجام‌شده…" value={note} onChange={(e) => setNote(e.target.value)} />
+              <p className="actionhint">با تائید شما چرخه کار کامل می‌شود؛ در صورت رد، دلیل باید ثبت شود.</p>
+              <textarea rows={2} placeholder="نتیجه بررسی نهایی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button
-                  className="btn"
-                  disabled={busy || pct === ''}
-                  onClick={() => run(`/requests/${id}/progress`, { progress_pct: Number(pct), note }, 'پیشرفت ثبت شد')}
-                >
-                  ثبت پیشرفت
+                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/final`, { approve: true, note }, 'تائید نهایی ثبت شد؛ چرخه کار کامل شد')}>
+                  ✓ تائید نهایی چرخه کار
                 </button>
-                <button
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm('کار را کامل‌شده اعلام و به دفتر شرکت ارجاع می‌کنید؟')) {
-                      run(`/requests/${id}/submit-final`, { note: note || 'اعلام اتمام کار' }, 'کار برای تحویل نهایی به دفتر شرکت ارجاع شد')
-                    }
-                  }}
-                >
-                  ✓ اعلام اتمام کار → دفتر شرکت
+                <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/final`)}>
+                  ✗ رد درخواست
                 </button>
               </div>
             </div>
           )}
 
-          {/* ۷. دفتر شرکت */}
-          {(admin || user.role === 'office') && req.status === 'office_review' && (
-            <div className="actionbox">
-              <p className="actionhint">درصد پیشرفت واقعی کار را بسنجید و تحویل نهایی را تایید یا برای رفع نقص بازگردانید.</p>
-              <label className="inlabel">درصد پیشرفت سنجیده‌شده</label>
-              <input type="number" min="0" max="100" placeholder="۰ تا ۱۰۰" value={finalPct} onChange={(e) => setFinalPct(e.target.value)} className="ltr" />
-              <textarea rows={2} placeholder="نتیجه بررسی / صورت‌جلسه تحویل…" value={note} onChange={(e) => setNote(e.target.value)} />
-              <div className="btngroup">
-                <button
-                  className="btn primary"
-                  disabled={busy || finalPct === ''}
-                  onClick={() => run(`/requests/${id}/office`, { approve: true, final_progress_pct: Number(finalPct), note }, 'تحویل نهایی تایید و چرخه کار بسته شد')}
-                >
-                  ✓ تایید تحویل نهایی
-                </button>
-                <button
-                  className="btn warn"
-                  disabled={busy || finalPct === ''}
-                  onClick={() => run(`/requests/${id}/office`, { approve: false, final_progress_pct: Number(finalPct), note }, 'درخواست برای رفع نقص به مجریان بازگشت')}
-                >
-                  ↩ بازگشت برای رفع نقص
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!showAction(user, req, admin, isOwner) && (
+          {!(
+            ((isManager || isOwner) && req.status === 'initial') ||
+            isCurrent('sales', 'sales') ||
+            isCurrent('warehouse', 'warehouse') ||
+            isCurrent('technical', 'technical') ||
+            isCurrent('finance', 'finance') ||
+            isCurrent('final', 'final_approval')
+          ) && (
             <p className="muted">
-              در این مرحله، اقدام مربوط به واحد «{stageActor(req.status)}» است. شما فقط می‌توانید روند را مشاهده کنید.
+              در این مرحله، اقدام مربوط به بخش «{STAGE_ACTOR[req.status] || req.status}» است. شما فقط می‌توانید روند را مشاهده کنید.
             </p>
           )}
         </div>
@@ -413,42 +419,4 @@ export default function RequestDetail({ user, id, onBack }) {
       </div>
     </div>
   )
-}
-
-function shortLabel(s) {
-  const map = {
-    draft: 'ثبت اولیه',
-    pending_approval: 'تایید درخواست‌کننده',
-    warehouse: 'انبار',
-    technical: 'واحد فنی',
-    finance: 'واحد مالی',
-    executing: 'اجرا',
-    office_review: 'دفتر شرکت',
-    completed: 'تحویل نهایی',
-  }
-  return map[s] || s
-}
-
-function stageActor(status) {
-  const map = {
-    draft: 'درخواست‌کننده',
-    pending_approval: 'درخواست‌کننده',
-    warehouse: 'انبار',
-    technical: 'واحد فنی',
-    finance: 'واحد مالی',
-    executing: 'مجریان',
-    office_review: 'دفتر شرکت',
-  }
-  return map[status] || status
-}
-
-function showAction(user, req, admin, isOwner) {
-  const r = user.role
-  if ((admin || isOwner) && (req.status === 'draft' || req.status === 'pending_approval')) return true
-  if ((admin || r === 'warehouse') && req.status === 'warehouse') return true
-  if ((admin || r === 'technical') && req.status === 'technical') return true
-  if ((admin || r === 'finance') && req.status === 'finance') return true
-  if ((admin || r === 'executor') && req.status === 'executing') return true
-  if ((admin || r === 'office') && req.status === 'office_review') return true
-  return false
 }

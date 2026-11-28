@@ -16,6 +16,8 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     user = db.query(User).filter(User.username == form.username).first()
     if not user or not verify_password(form.password, user.password_hash):
         raise HTTPException(status_code=401, detail="نام کاربری یا رمز عبور اشتباه است")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="حساب شما غیرفعال شده است؛ با منیجر سامانه تماس بگیرید")
     return TokenOut(
         access_token=create_access_token(user.username),
         user=UserOut.model_validate(user),

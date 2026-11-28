@@ -16,7 +16,7 @@
 
 ```bash
 curl -X POST http://localhost:8003/api/auth/login \
-  -d "username=WparsA&password=WparsA"
+  -d "username=manager&password=WparsA"
 ```
 
 پاسخ موفق (`200`):
@@ -27,52 +27,66 @@ curl -X POST http://localhost:8003/api/auth/login \
   "token_type": "bearer",
   "user": {
     "id": 1,
-    "username": "WparsA",
-    "full_name": "مدیر سیستم",
-    "role": "admin"
+    "username": "manager",
+    "full_name": "مدیر سامانه (منیجر)",
+    "role": "manager",
+    "is_active": true,
+    "sections": []
   }
 }
 ```
 
-خطاها: `401` نام کاربری یا رمز اشتباه است.
+خطاها: `401` نام کاربری یا رمز اشتباه؛ `403` حساب توسط منیجر غیرفعال شده است.
 
 ### `GET /api/auth/me`
 
-اطلاعات کاربر جاری (همان `user` پاسخ ورود). خطاها: `401` توکن نامعتبر یا منقضی.
+اطلاعات کاربر جاری (همان `user` پاسخ ورود). خطاها: `401` توکن نامعتبر/منقضی یا حساب غیرفعال‌شده.
 
-## نقش‌ها (Role)
+## نقش‌ها و بخش‌ها
+
+### نقش (`Role`)
 
 | مقدار | شرح |
 |---|---|
-| `admin` | مدیر سیستم — عبور از همه چک‌های نقش و مالکیت |
-| `requester` | درخواست‌کننده / کارفرما |
-| `warehouse` | انبار |
-| `technical` | واحد فنی |
-| `finance` | واحد مالی |
-| `executor` | افراد مجری |
-| `office` | دفتر شرکت |
+| `manager` | منیجر — مدیریت کاربران و دسترسی‌ها + عبور از همه چک‌های بخش و مالکیت |
+| `user` | کاربر عادی — دسترسی فقط به بخش‌هایی که منیجر تعیین کرده |
 
-حساب‌های نمونه در اولین اجرا ساخته می‌شوند: مدیر `WparsA / WparsA` و بقیه با رمز `123456` (بر استقرار واقعی عوض کنید — ببینید `SECURITY.md`).
+### بخش‌های چرخه کار (`Section`) — دامنه دسترسی کاربران
+
+| مقدار | بخش |
+|---|---|
+| `initial` | ۱. درخواست اولیه (ثبت و ارسال درخواست) |
+| `sales` | ۲. دپارتمان فروش |
+| `warehouse` | ۳. دپارتمان انبار |
+| `technical` | ۴. دپارتمان فنی |
+| `finance` | ۵. دپارتمان مالی |
+| `final` | ۶. تائید نهایی |
+
+فیلد `sections` کاربر فهرستی از همین مقادیر است؛ کاربر می‌تواند هم‌زمان به چند بخش دسترسی داشته باشد. وضعیت‌های درخواست (`Status`: `initial`، `sales`، `warehouse`، `technical`، `finance`، `final_approval`، `completed`، `rejected`) در `docs/WORKFLOW.md` آمده است.
+
+حساب‌های نمونه در اولین اجرا ساخته می‌شوند: منیجر `manager / WparsA` و بقیه با رمز `123456` (بر استقرار واقعی عوض کنید — ببینید `SECURITY.md`).
 
 ## جدول کلی اندپوینت‌ها
 
-| متد و مسیر | نقش مجاز | کار |
+| متد و مسیر | دسترسی | کار |
 |---|---|---|
 | `POST /api/auth/login` | همه | ورود → JWT |
 | `GET /api/auth/me` | همه | کاربر جاری |
-| `POST /api/requests` | `requester` | ثبت درخواست (multipart با فایل‌ها) |
-| `GET /api/requests` | همه | فهرست بر اساس نقش (+ فیلتر `?status=`) |
+| `GET /api/users` | فقط منیجر | فهرست کاربران + بخش‌های مجاز |
+| `POST /api/users` | فقط منیجر | تعریف کاربر با تعیین بخش‌ها |
+| `PUT /api/users/{id}` | فقط منیجر | ویرایش نام/رمز/بخش‌ها/فعال بودن |
+| `DELETE /api/users/{id}` | فقط منیجر | حذف کاربر (حساب منیجر حذف نمی‌شود) |
+| `POST /api/requests` | بخش `initial` | ثبت درخواست (multipart با فایل‌ها) |
+| `GET /api/requests` | همه | فهرست بر اساس دسترسی (+ فیلتر `?status=`) |
 | `GET /api/requests/{id}` | مجاز به مشاهده | جزئیات کامل + ضمیمه‌ها + تاریخچه |
-| `POST /api/requests/{id}/attachments` | صاحب درخواست یا مدیر | افزودن ضمیمه |
-| `POST /api/requests/{id}/submit` | صاحب درخواست یا مدیر | ارسال برای تایید |
-| `POST /api/requests/{id}/approve` | صاحب درخواست یا مدیر | تایید شروع چرخه → انبار |
-| `POST /api/requests/{id}/reject` | صاحب درخواست یا مدیر | رد درخواست (دلیل الزامی) |
-| `POST /api/requests/{id}/warehouse` | `warehouse` | تامین تجهیزات → فنی، یا رد |
-| `POST /api/requests/{id}/technical` | `technical` | تایید فنی → مالی، یا رد |
-| `POST /api/requests/{id}/finance` | `finance` | برآورد هزینه → اجرا، یا رد |
-| `POST /api/requests/{id}/progress` | `executor` | ثبت درصد پیشرفت |
-| `POST /api/requests/{id}/submit-final` | `executor` | اعلام اتمام → دفتر شرکت |
-| `POST /api/requests/{id}/office` | `office` | تحویل نهایی یا بازگشت برای رفع نقص |
+| `POST /api/requests/{id}/attachments` | صاحب درخواست یا منیجر | افزودن ضمیمه |
+| `POST /api/requests/{id}/submit` | صاحب درخواست یا منیجر | ارسال به دپارتمان فروش |
+| `POST /api/requests/{id}/reject` | صاحب درخواست یا منیجر | انصراف از درخواست اولیه (دلیل الزامی) |
+| `POST /api/requests/{id}/sales` | بخش `sales` | تایید فروش → انبار، یا رد |
+| `POST /api/requests/{id}/warehouse` | بخش `warehouse` | تامین تجهیزات → فنی، یا رد |
+| `POST /api/requests/{id}/technical` | بخش `technical` | تایید فنی → مالی، یا رد |
+| `POST /api/requests/{id}/finance` | بخش `finance` | برآورد هزینه → تائید نهایی، یا رد |
+| `POST /api/requests/{id}/final` | بخش `final` | تائید نهایی یا رد |
 | `GET /api/attachments/{id}/download` | مجاز | دانلود فایل ضمیمه |
 
 جزئیات گذارها و قواعد وضعیت‌ها در `docs/WORKFLOW.md` است.
@@ -81,14 +95,56 @@ curl -X POST http://localhost:8003/api/auth/login \
 
 | کد | معنا در وپارسا |
 |---|---|
-| `200` / `201` | موفق (`201` فقط ثبت درخواست جدید) |
-| `400` | وضعیت چرخه نامناسب برای این اقدام، فیلد نامعتبر، یا فایل بیش از ۲۰ مگابایت |
-| `401` | بدون توکن / توکن نامعتبر یا منقضی / رمز اشتباه |
-| `403` | نقش مجاز نیست یا اجازه مشاهده/اقدام ندارد |
-| `404` | درخواست، ضمیمه یا فایل روی دیسک یافت نشد |
+| `200` / `201` | موفق (`201` برای ساخت درخواست و کاربر جدید) |
+| `204` | حذف موفق کاربر |
+| `400` | وضعیت چرخه نامناسب برای این اقدام، فیلد نامعتبر، فایل بیش از ۲۰ مگابایت یا نام کاربری تکراری |
+| `401` | بدون توکن / توکن نامعتبر یا منقضی / رمز اشتباه / حساب غیرفعال |
+| `403` | دسترسی به بخش ندارید یا اجازه مشاهده/اقدام ندارید |
+| `404` | درخواست، کاربر، ضمیمه یا فایل روی دیسک یافت نشد |
 | `422` | ورودی معتبر ساختار Pydantic نیست (قید طول/محدوده نقض شده) |
 
+## مدیریت کاربران (فقط منیجر)
+
+### `GET /api/users`
+
+پاسخ `200`: فهرست `UserOut` مرتب بر اساس شناسه.
+
+### `POST /api/users`
+
+بدنه JSON:
+
+```json
+{
+  "username": "warehouse2",
+  "password": "رمز حداقل ۶ کاراکتر",
+  "full_name": "علی رضایی — انبار",
+  "sections": ["warehouse", "technical"]
+}
+```
+
+- `username`: فقط حروف انگلیسی/عدد/زیرخط (۳ تا ۵۰ کاراکتر) — تکراری → `400`
+- `password`: حداقل ۶ و حداکثر ۱۲۸ کاراکتر
+- `sections`: هر زیرمجموعه‌ای از شش بخش؛ خالی = کاربر بدون دسترسی
+
+پاسخ `201` با `UserOut`. کاربر ساخته‌شده همیشه `role=user` و `is_active=true` است.
+
+### `PUT /api/users/{id}`
+
+همه فیلدها اختیاری: `full_name`، `password` (اگر داده شود عوض می‌شود)، `sections` (جایگزین کامل)، `is_active`. غیرفعال‌سازی حساب منیجر → `400`. پاسخ `200` با `UserOut`.
+
+### `DELETE /api/users/{id}`
+
+حذف کامل کاربر. حساب منیجر قابل حذف نیست (`400`). پاسخ `204`.
+
+> کاربر غیرفعال: ورود با خطای `403` رد می‌شود و توکن‌های فعلی او هم با `401` بلاک می‌شوند.
+
 ## مدل‌های داده
+
+### `UserOut`
+
+```json
+{ "id": 2, "username": "requester", "full_name": "رضا محمدی — کارشناس درخواست", "role": "user", "is_active": true, "sections": ["initial"] }
+```
 
 ### `RequestBrief` (فهرست و پاسخ ثبت)
 
@@ -99,11 +155,10 @@ curl -X POST http://localhost:8003/api/auth/login \
   "org_name": "شهرداری منطقه ۵",
   "priority": "high",
   "status": "finance",
-  "progress_pct": 0,
   "estimated_cost": 1250000000,
-  "created_at": "2026-11-25T08:30:00",
-  "updated_at": "2026-11-25T10:12:40",
-  "creator": { "id": 2, "username": "requester", "full_name": "رضا محمدی — درخواست‌کننده", "role": "requester" }
+  "created_at": "2026-11-28T08:30:00",
+  "updated_at": "2026-11-28T10:12:40",
+  "creator": { "id": 2, "username": "requester", "full_name": "رضا محمدی — کارشناس درخواست", "role": "user", "is_active": true, "sections": ["initial"] }
 }
 ```
 
@@ -112,10 +167,11 @@ curl -X POST http://localhost:8003/api/auth/login \
 | فیلد | نوع | شرح |
 |---|---|---|
 | `description` | string | توضیحات درخواست |
-| `equipment_note` | string \| null | توضیح تامین تجهیزات — انبار |
-| `technical_note` | string \| null | نظر واحد فنی |
-| `finance_note` | string \| null | توضیح واحد مالی |
-| `office_note` | string \| null | نظر دفتر شرکت |
+| `sales_note` | string \| null | گزارش دپارتمان فروش |
+| `warehouse_note` | string \| null | توضیح تامین تجهیزات — انبار |
+| `technical_note` | string \| null | نظر دپارتمان فنی |
+| `finance_note` | string \| null | توضیح دپارتمان مالی |
+| `final_note` | string \| null | نظر تائید نهایی |
 | `attachments` | `AttachmentOut[]` | فهرست ضمیمه‌ها |
 | `logs` | `LogOut[]` | تاریخچه کامل به ترتیب زمان |
 
@@ -129,7 +185,7 @@ curl -X POST http://localhost:8003/api/auth/login \
 
 ### `POST /api/requests` — ثبت درخواست اولیه
 
-فقط نقش `requester`. درخواست `multipart/form-data`:
+دسترسی: کاربر با بخش `initial` (یا منیجر). درخواست `multipart/form-data`:
 
 | فیلد | نوع | قید | الزامی |
 |---|---|---|---|
@@ -151,15 +207,15 @@ curl -X POST http://localhost:8003/api/requests \
   -F "files=@site-map.pdf"
 ```
 
-پاسخ `201` با بدنه `RequestBrief`. خطاها: `400` اولویت نامعتبر یا فایل بزرگ‌تر از ۲۰MB؛ `403` نقش غیر از درخواست‌کننده.
+پاسخ `201` با بدنه `RequestBrief`. خطاها: `400` اولویت نامعتبر یا فایل بزرگ‌تر از ۲۰MB؛ `403` بدون دسترسی به بخش `initial`.
 
 ### `GET /api/requests?status=...`
 
-فهرست بر اساس نقش: مدیر همه؛ درخواست‌کننده فقط ساخته‌های خود؛ هر واحد عملیاتی فقط درخواست‌های در وضعیت مرحله خودش. فیلتر اختیاری `status` با یکی از مقادیر وضعیت‌ها (جدول در `docs/WORKFLOW.md`)؛ مقدار نامعتبر → `400`.
+فهرست بر اساس دسترسی: منیجر همه؛ دیگران **درخواست‌های خود + درخواست‌های در وضعیت بخش‌هایی که دسترسی دارند** (کاربر چندبخشی چند صف می‌بیند). فیلتر اختیاری `status` با یکی از مقادیر وضعیت‌ها؛ مقدار نامعتبر → `400`.
 
 ### `GET /api/requests/{id}`
 
-جزئیات کامل. اجازه مشاهده: مدیر، صاحب درخواست، یا واحد عملیاتیِ در وضعیتِ مرحله خودش — در غیر این صورت `403`؛ شناسه نادرست → `404`.
+جزئیات کامل. اجازه مشاهده: منیجر، صاحب درخواست، یا کاربری که وضعیت فعلی درخواست وضعیت یکی از بخش‌های مجاز اوست — در غیر این صورت `403`؛ شناسه نادرست → `404`.
 
 ## اقدامات چرخه کار
 
@@ -167,27 +223,25 @@ curl -X POST http://localhost:8003/api/requests \
 
 | اندپوینت | بدنه JSON | قیدها |
 |---|---|---|
-| `/{id}/submit` | `{"note": ""}` | فقط از وضعیت `draft` |
-| `/{id}/approve` | `{"note": ""}` | فقط از وضعیت `pending_approval` |
-| `/{id}/reject` | `{"note": "دلیل رد"}` | یادداشت **الزامی** (۱–۲۰۰۰ کاراکتر) |
-| `/{id}/warehouse` | `{"approve": true, "equipment_note": ""}` | فقط از وضعیت `warehouse` |
+| `/{id}/submit` | `{"note": ""}` | فقط از وضعیت `initial` → `sales` |
+| `/{id}/reject` | `{"note": "دلیل"}` | فقط از وضعیت `initial`؛ یادداشت **الزامی** (۱–۲۰۰۰ کاراکتر) |
+| `/{id}/sales` | `{"approve": true, "note": ""}` | فقط از وضعیت `sales` |
+| `/{id}/warehouse` | `{"approve": true, "note": ""}` | فقط از وضعیت `warehouse` |
 | `/{id}/technical` | `{"approve": true, "note": ""}` | فقط از وضعیت `technical` |
-| `/{id}/finance` | `{"approve": true, "estimated_cost": 1250000000, "note": ""}` | هزینه **الزامی**، عدد صحیح ≥ ۰ (ریال) |
-| `/{id}/progress` | `{"progress_pct": 40, "note": ""}` | عدد اعشاری ۰ تا ۱۰۰؛ وضعیت عوض نمی‌شود |
-| `/{id}/submit-final` | `{"note": ""}` | فقط از وضعیت `executing` |
-| `/{id}/office` | `{"approve": true, "final_progress_pct": 100, "note": ""}` | درصد نهایی الزامی ۰–۱۰۰؛ عدم تایید → بازگشت به `executing` |
+| `/{id}/finance` | `{"approve": true, "estimated_cost": 1250000000, "note": ""}` | هزینه **الزامی**، عدد صحیح ≥ ۰ (ریال)؛ فقط از وضعیت `finance` |
+| `/{id}/final` | `{"approve": true, "note": ""}` | فقط از وضعیت `final_approval` |
 
-همه یادداشت‌ها اختیاری‌اند مگر `reject` و حداکثر ۲۰۰۰ کاراکتر دارند. همه نقش‌های عملیاتی وقتی `approve:false` بفرستند درخواست به `rejected` می‌رود (به‌جز `office` که برمی‌گرداند). گذاشتن `approve:false` در مراحل ۱ تا ۳ همانند «رد با ثبت دلیل» است.
+همه یادداشت‌ها حداکثر ۲۰۰۰ کاراکتر دارند. هر بخش عملیاتی با `approve:false` درخواست را به `rejected` می‌برد (وضعیت پایانی). اقدام در وضعیت نامناسب → `400`؛ اقدام بدون دسترسی بخش → `403`.
 
 ### `POST /api/requests/{id}/attachments`
 
-فقط صاحب درخواست یا مدیر؛ تا وقتی چرخه جاری است (وضعیت `completed` یا `rejected` → `400`). فیلد `files` الزامی است؛ پاسخ `200` با فهرست کامل `AttachmentOut`.
+فقط صاحب درخواست یا منیجر؛ تا وقتی چرخه جاری است (وضعیت `completed` یا `rejected` → `400`). فیلد `files` الزامی است؛ پاسخ `200` با فهرست کامل `AttachmentOut`.
 
 ## ضمیمه‌ها
 
 ### `GET /api/attachments/{id}/download`
 
-پاسخ `FileResponse` با نام اصلی فایل (`filename`). اجازه دانلود: مدیر، صاحب درخواست، یا واحدهای عملیاتی وقتی وضعیت درخواست `draft` و `pending_approval` نیست. خطاها: `403` بدون اجازه؛ `404` ضمیمه یا فایل روی دیسک یافت نشد.
+پاسخ `FileResponse` با نام اصلی فایل (`filename`). اجازه دانلود: منیجر، صاحب درخواست، یا کاربر بخش عملیاتی وقتی وضعیت فعلی درخواست وضعیت بخش اوست. خطاها: `403` بدون اجازه؛ `404` ضمیمه یا فایل روی دیسک یافت نشد.
 
 نمونه دانلود با توکن:
 

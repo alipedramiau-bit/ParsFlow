@@ -1,23 +1,24 @@
-"""روتر اصلی چرخه کار: ثبت درخواست، ضمیمه‌ها و گذر از مراحل انبار → فنی → مالی → اجرا → دفتر"""
+"""روتر اصلی چرخه کار: ثبت درخواست اولیه و گذر از فروش → انبار → فنی → مالی → تائید نهایی"""
 import uuid
 from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user, require_roles
+from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, StageLog, Status, User, WorkRequest
+from ..models import Attachment, Priority, Role, Section, StageLog, Status, User, WorkRequest
 from ..schemas import (
     AttachmentOut,
     FinanceIn,
-    OfficeIn,
-    ProgressIn,
+    FinalIn,
     RejectIn,
     RequestBrief,
     RequestOut,
+    SalesIn,
     SubmitIn,
     TechnicalIn,
     WarehouseIn,
@@ -27,13 +28,14 @@ router = APIRouter(prefix="/api/requests", tags=["requests"])
 
 MAX_FILE_SIZE = 20 * 1024 * 1024  # ۲۰ مگابایت
 
-# هر نقش عملیاتی در کدام وضعیت اقدام می‌کند
-STAGE_ROLE_TO_STATUS = {
-    Role.warehouse: Status.warehouse,
-    Role.technical: Status.technical,
-    Role.finance: Status.finance,
-    Role.executor: Status.executing,
-    Role.office: Status.office_review,
+# هر بخش عملیاتی روی درخواست‌های با کدام وضعیت اقدام می‌کند
+# (بخش initial درخواست‌های خودش را می‌بیند و بخش final روی وضعیت final_approval اقدام می‌کند)
+SECTION_TO_STATUS = {
+    Section.sales: Status.sales,
+    Section.warehouse: Status.warehouse,
+    Section.technical: Status.technical,
+    Section.finance: Status.finance,
+    Section.final: Status.final_approval,
 }
 
 
@@ -48,11 +50,16 @@ def _is_owner(user: User, req: WorkRequest) -> bool:
     return req.created_by == user.id
 
 
+def _has_stage_access(user: User, req: WorkRequest) -> bool:
+    """آیا کاربر به‌واسطه بخش‌هایش اجازه دیدن/اقدام روی وضعیت فعلی این درخواست را دارد؟"""
+    return any(
+        req.status == st and user.has_section(sec)
+        for sec, st in SECTION_TO_STATUS.items()
+    )
+
+
 def _ensure_can_view(user: User, req: WorkRequest) -> None:
-    if user.role == Role.admin or _is_owner(user, req):
-        return
-    stage_status = STAGE_ROLE_TO_STATUS.get(user.role)
-    if stage_status is not None and req.status == stage_status:
+    if user.role == Role.manager or _is_owner(user, req) or _has_stage_access(user, req):
         return
     raise HTTPException(status_code=403, detail="اجازه مشاهده این درخواست را ندارید")
 
@@ -114,10 +121,10 @@ def create_request(
     description: str = Form("", max_length=5000),
     priority: str = Form("normal"),
     files: List[UploadFile] = File(default=[]),
-    user: User = Depends(require_roles(Role.requester)),
+    user: User = Depends(require_sections(Section.initial)),
     db: Session = Depends(get_db),
 ):
-    """ثبت درخواست اولیه چرخه کار (ممکن است ناقص باشد) با قابلیت ضمیمه فایل"""
+    """ثبت درخواست اولیه چرخه کار (بخش ۱: درخواست اولیه) با قابلیت ضمیمه فایل"""
     if priority not in Priority._value2member_map_:
         raise HTTPException(status_code=400, detail="اولویت نامعتبر است")
     req = WorkRequest(
@@ -125,14 +132,14 @@ def create_request(
         org_name=org_name.strip(),
         description=description.strip(),
         priority=Priority(priority),
-        status=Status.draft,
+        status=Status.initial,
         created_by=user.id,
     )
     db.add(req)
     db.commit()
     db.refresh(req)
     _save_files(db, req, files, user)
-    _log(db, req, "create", Status.draft, user, note="ثبت درخواست اولیه", from_status=None)
+    _log(db, req, "create", Status.initial, user, note="ثبت درخواست اولیه", from_status=None)
     db.commit()
     db.refresh(req)
     return req
@@ -144,16 +151,16 @@ def list_requests(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """فهرست درخواست‌ها بر اساس نقش: مدیر همه، درخواست‌کننده درخواست‌های خود، واحدهای عملیاتی صف کاری خود"""
+    """فهرست درخواست‌ها: منیجر همه، دیگران درخواست‌های خود + صف بخش‌هایی که به آن‌ها دسترسی دارند"""
     query = db.query(WorkRequest).order_by(WorkRequest.updated_at.desc())
-    if user.role == Role.admin:
+    if user.role == Role.manager:
         pass
-    elif user.role == Role.requester:
-        query = query.filter(WorkRequest.created_by == user.id)
-    elif user.role in STAGE_ROLE_TO_STATUS:
-        query = query.filter(WorkRequest.status == STAGE_ROLE_TO_STATUS[user.role])
     else:
-        raise HTTPException(status_code=403, detail="نقش نامعتبر است")
+        conditions = [WorkRequest.created_by == user.id]
+        for section, st in SECTION_TO_STATUS.items():
+            if user.has_section(section):
+                conditions.append(WorkRequest.status == st)
+        query = query.filter(or_(*conditions))
     if status:
         if status not in Status._value2member_map_:
             raise HTTPException(status_code=400, detail="وضعیت نامعتبر است")
@@ -175,10 +182,10 @@ def upload_attachments(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """افزودن ضمیمه به درخواست (درخواست‌کننده یا مدیر، تا وقتی چرخه جاری است)"""
+    """افزودن ضمیمه به درخواست (کارشناس ثبت یا منیجر، تا وقتی چرخه جاری است)"""
     req = _get_request(db, rid)
-    if user.role != Role.admin and not _is_owner(user, req):
-        raise HTTPException(status_code=403, detail="فقط درخواست‌کننده می‌تواند ضمیمه اضافه کند")
+    if user.role != Role.manager and not _is_owner(user, req):
+        raise HTTPException(status_code=403, detail="فقط کارشناس ثبت می‌تواند ضمیمه اضافه کند")
     if req.status in (Status.completed, Status.rejected):
         raise HTTPException(status_code=400, detail="چرخه کار این درخواست پایان یافته است")
     _save_files(db, req, files, user)
@@ -186,35 +193,20 @@ def upload_attachments(
     return req.attachments
 
 
-# ---------- شروع چرخه: ثبت و تایید درخواست‌کننده ----------
+# ---------- بخش ۱: درخواست اولیه ----------
 
 
 @router.post("/{rid}/submit", response_model=RequestOut)
 def submit_request(rid: int, body: SubmitIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ارسال درخواست اولیه به دپارتمان فروش توسط کارشناس ثبت"""
     req = _get_request(db, rid)
-    if user.role != Role.admin and not _is_owner(user, req):
-        raise HTTPException(status_code=403, detail="فقط درخواست‌کننده می‌تواند درخواست را ارسال کند")
-    if req.status != Status.draft:
-        raise HTTPException(status_code=400, detail="این درخواست در وضعیت فعلی قابل ارسال نیست")
+    if user.role != Role.manager and not _is_owner(user, req):
+        raise HTTPException(status_code=403, detail="فقط کارشناس ثبت می‌تواند درخواست را ارسال کند")
+    if req.status != Status.initial:
+        raise HTTPException(status_code=400, detail="این درخواست در وضعیت درخواست اولیه نیست")
     old = req.status
-    req.status = Status.pending_approval
-    _log(db, req, "submit", Status.pending_approval, user, body.note, from_status=old)
-    db.commit()
-    db.refresh(req)
-    return req
-
-
-@router.post("/{rid}/approve", response_model=RequestOut)
-def approve_request(rid: int, body: SubmitIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """تایید نهایی درخواست توسط درخواست‌کننده → شروع چرخه واقعی با ارجاع به انبار"""
-    req = _get_request(db, rid)
-    if user.role != Role.admin and not _is_owner(user, req):
-        raise HTTPException(status_code=403, detail="فقط درخواست‌کننده می‌تواند تایید کند")
-    if req.status != Status.pending_approval:
-        raise HTTPException(status_code=400, detail="درخواست در وضعیت انتظار تایید نیست")
-    old = req.status
-    req.status = Status.warehouse
-    _log(db, req, "approve", Status.warehouse, user, body.note, from_status=old)
+    req.status = Status.sales
+    _log(db, req, "submit", Status.sales, user, body.note, from_status=old)
     db.commit()
     db.refresh(req)
     return req
@@ -222,11 +214,12 @@ def approve_request(rid: int, body: SubmitIn, user: User = Depends(get_current_u
 
 @router.post("/{rid}/reject", response_model=RequestOut)
 def reject_request(rid: int, body: RejectIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """انصراف/رد درخواست توسط کارشناس ثبت — فقط در وضعیت درخواست اولیه"""
     req = _get_request(db, rid)
-    if user.role != Role.admin and not _is_owner(user, req):
-        raise HTTPException(status_code=403, detail="فقط درخواست‌کننده می‌تواند رد کند")
-    if req.status != Status.pending_approval:
-        raise HTTPException(status_code=400, detail="درخواست در وضعیت انتظار تایید نیست")
+    if user.role != Role.manager and not _is_owner(user, req):
+        raise HTTPException(status_code=403, detail="فقط کارشناس ثبت می‌تواند رد کند")
+    if req.status != Status.initial:
+        raise HTTPException(status_code=400, detail="رد فقط در وضعیت درخواست اولیه ممکن است")
     old = req.status
     req.status = Status.rejected
     _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -235,35 +228,56 @@ def reject_request(rid: int, body: RejectIn, user: User = Depends(get_current_us
     return req
 
 
-# ---------- مرحله ۱: انبار ----------
+# ---------- بخش ۲: دپارتمان فروش ----------
 
 
-@router.post("/{rid}/warehouse", response_model=RequestOut)
-def warehouse_action(rid: int, body: WarehouseIn, user: User = Depends(require_roles(Role.warehouse)), db: Session = Depends(get_db)):
+@router.post("/{rid}/sales", response_model=RequestOut)
+def sales_action(rid: int, body: SalesIn, user: User = Depends(require_sections(Section.sales)), db: Session = Depends(get_db)):
     req = _get_request(db, rid)
-    if req.status != Status.warehouse:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله انبار نیست")
+    if req.status != Status.sales:
+        raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان فروش نیست")
     old = req.status
     if body.approve:
-        req.equipment_note = body.equipment_note.strip() or None
-        req.status = Status.technical
-        _log(db, req, "warehouse", Status.technical, user, body.equipment_note, from_status=old)
+        req.sales_note = body.note.strip() or None
+        req.status = Status.warehouse
+        _log(db, req, "sales", Status.warehouse, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.equipment_note, from_status=old)
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
     db.commit()
     db.refresh(req)
     return req
 
 
-# ---------- مرحله ۲: واحد فنی ----------
+# ---------- بخش ۳: دپارتمان انبار ----------
+
+
+@router.post("/{rid}/warehouse", response_model=RequestOut)
+def warehouse_action(rid: int, body: WarehouseIn, user: User = Depends(require_sections(Section.warehouse)), db: Session = Depends(get_db)):
+    req = _get_request(db, rid)
+    if req.status != Status.warehouse:
+        raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان انبار نیست")
+    old = req.status
+    if body.approve:
+        req.warehouse_note = body.note.strip() or None
+        req.status = Status.technical
+        _log(db, req, "warehouse", Status.technical, user, body.note, from_status=old)
+    else:
+        req.status = Status.rejected
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+    db.commit()
+    db.refresh(req)
+    return req
+
+
+# ---------- بخش ۴: دپارتمان فنی ----------
 
 
 @router.post("/{rid}/technical", response_model=RequestOut)
-def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_roles(Role.technical)), db: Session = Depends(get_db)):
+def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_sections(Section.technical)), db: Session = Depends(get_db)):
     req = _get_request(db, rid)
     if req.status != Status.technical:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله واحد فنی نیست")
+        raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان فنی نیست")
     old = req.status
     if body.approve:
         req.technical_note = body.note.strip() or None
@@ -277,20 +291,21 @@ def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_r
     return req
 
 
-# ---------- مرحله ۳: واحد مالی ----------
+# ---------- بخش ۵: دپارتمان مالی ----------
 
 
 @router.post("/{rid}/finance", response_model=RequestOut)
-def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_roles(Role.finance)), db: Session = Depends(get_db)):
+def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_sections(Section.finance)), db: Session = Depends(get_db)):
+    """برآورد و تایید مالی — در صورت تایید، درخواست به مرحله تائید نهایی می‌رود"""
     req = _get_request(db, rid)
     if req.status != Status.finance:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله واحد مالی نیست")
+        raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان مالی نیست")
     old = req.status
     req.estimated_cost = body.estimated_cost
     req.finance_note = body.note.strip() or None
     if body.approve:
-        req.status = Status.executing
-        _log(db, req, "finance", Status.executing, user, body.note, from_status=old)
+        req.status = Status.final_approval
+        _log(db, req, "finance", Status.final_approval, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -299,55 +314,23 @@ def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_roles
     return req
 
 
-# ---------- مرحله ۴: افراد مجری ----------
+# ---------- بخش ۶: تائید نهایی ----------
 
 
-@router.post("/{rid}/progress", response_model=RequestOut)
-def update_progress(rid: int, body: ProgressIn, user: User = Depends(require_roles(Role.executor)), db: Session = Depends(get_db)):
-    """ثبت درصد پیشرفت کار توسط مجریان"""
+@router.post("/{rid}/final", response_model=RequestOut)
+def final_action(rid: int, body: FinalIn, user: User = Depends(require_sections(Section.final)), db: Session = Depends(get_db)):
+    """تائید نهایی چرخه کار — در صورت تایید، درخواست تکمیل‌شده می‌شود"""
     req = _get_request(db, rid)
-    if req.status != Status.executing:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله اجرا نیست")
-    req.progress_pct = body.progress_pct
-    note = f"ثبت درصد پیشرفت: {body.progress_pct:g}٪" + (f" | {body.note.strip()}" if body.note.strip() else "")
-    _log(db, req, "progress", Status.executing, user, note, from_status=Status.executing)
-    db.commit()
-    db.refresh(req)
-    return req
-
-
-@router.post("/{rid}/submit-final", response_model=RequestOut)
-def submit_final(rid: int, body: SubmitIn, user: User = Depends(require_roles(Role.executor)), db: Session = Depends(get_db)):
-    """اعلام اتمام کار توسط مجریان → ارجاع به دفتر شرکت برای سنجش تحویل نهایی"""
-    req = _get_request(db, rid)
-    if req.status != Status.executing:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله اجرا نیست")
+    if req.status != Status.final_approval:
+        raise HTTPException(status_code=400, detail="این درخواست در مرحله تائید نهایی نیست")
     old = req.status
-    req.status = Status.office_review
-    _log(db, req, "final_submit", Status.office_review, user, body.note, from_status=old)
-    db.commit()
-    db.refresh(req)
-    return req
-
-
-# ---------- مرحله ۵: دفتر شرکت ----------
-
-
-@router.post("/{rid}/office", response_model=RequestOut)
-def office_action(rid: int, body: OfficeIn, user: User = Depends(require_roles(Role.office)), db: Session = Depends(get_db)):
-    """سنجش درصد پیشرفت و تحویل نهایی توسط دفتر شرکت"""
-    req = _get_request(db, rid)
-    if req.status != Status.office_review:
-        raise HTTPException(status_code=400, detail="این درخواست در مرحله بررسی دفتر شرکت نیست")
-    old = req.status
-    req.office_note = body.note.strip() or None
+    req.final_note = body.note.strip() or None
     if body.approve:
-        req.progress_pct = body.final_progress_pct
         req.status = Status.completed
-        _log(db, req, "office", Status.completed, user, body.note, from_status=old)
+        _log(db, req, "final", Status.completed, user, body.note, from_status=old)
     else:
-        req.status = Status.executing  # بازگشت به مجریان جهت رفع نقص
-        _log(db, req, "office_return", Status.executing, user, body.note, from_status=old)
+        req.status = Status.rejected
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
     db.commit()
     db.refresh(req)
     return req

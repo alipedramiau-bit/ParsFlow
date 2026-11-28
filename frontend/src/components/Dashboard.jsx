@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import { PRIORITY_COLORS, PRIORITY_LABELS, STATUS_COLORS, STATUS_LABELS, fmtDate, fmtMoney } from '../labels'
+import {
+  PRIORITY_COLORS,
+  PRIORITY_LABELS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  fmtDate,
+  fmtMoney,
+  hasSection,
+} from '../labels'
 
-const IN_PROGRESS = ['pending_approval', 'warehouse', 'technical', 'finance', 'executing', 'office_review']
+const IN_PROGRESS = ['sales', 'warehouse', 'technical', 'finance', 'final_approval']
 
 const FILTERS = [
   { key: '', label: 'همه' },
-  { key: 'draft', label: STATUS_LABELS.draft },
-  { key: 'pending_approval', label: STATUS_LABELS.pending_approval },
-  { key: 'warehouse', label: 'انبار' },
-  { key: 'technical', label: 'واحد فنی' },
-  { key: 'finance', label: 'واحد مالی' },
-  { key: 'executing', label: 'در دست اجرا' },
-  { key: 'office_review', label: 'بررسی دفتر' },
-  { key: 'completed', label: 'تحویل‌شده' },
+  { key: 'initial', label: 'درخواست اولیه' },
+  { key: 'sales', label: 'دپارتمان فروش' },
+  { key: 'warehouse', label: 'دپارتمان انبار' },
+  { key: 'technical', label: 'دپارتمان فنی' },
+  { key: 'finance', label: 'دپارتمان مالی' },
+  { key: 'final_approval', label: 'تائید نهایی' },
+  { key: 'completed', label: 'تکمیل‌شده' },
   { key: 'rejected', label: 'رد‌شده' },
 ]
 
@@ -28,11 +35,14 @@ export default function Dashboard({ user, onOpen, onNew }) {
       .catch((e) => setError(e.message))
   }, [])
 
+  const isManager = user.role === 'manager'
+  const canCreate = hasSection(user, 'initial')
+
   const visible = useMemo(() => {
     if (!items) return []
-    if (user.role === 'admin' && filter) return items.filter((r) => r.status === filter)
+    if (filter) return items.filter((r) => r.status === filter)
     return items
-  }, [items, filter, user.role])
+  }, [items, filter])
 
   const stats = useMemo(() => {
     if (!items) return null
@@ -40,6 +50,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
     return {
       total: items.length,
       active: by(IN_PROGRESS),
+      initial: by(['initial']),
       done: by(['completed']),
       rejected: by(['rejected']),
     }
@@ -48,20 +59,20 @@ export default function Dashboard({ user, onOpen, onNew }) {
   if (error) return <div className="alert error">{error}</div>
   if (!items) return <div className="boot">در حال دریافت درخواست‌ها…</div>
 
+  const subtitle = isManager
+    ? 'همه درخواست‌های سامانه — کل چرخه کار از نگاه منیجر'
+    : (user.sections || []).some((s) => s !== 'initial')
+      ? 'درخواست‌های خود شما + صف بخش‌هایی که منیجر به شما دسترسی داده است'
+      : 'درخواست‌های ثبت‌شده توسط شما'
+
   return (
     <>
       <div className="pagehead">
         <div>
           <h1>داشبورد</h1>
-          <p className="muted">
-            {user.role === 'admin'
-              ? 'همه درخواست‌های سامانه'
-              : user.role === 'requester'
-                ? 'درخواست‌های ثبت‌شده توسط شما'
-                : 'صف کاری واحد شما — درخواست‌هایی که اکنون نوبت اقدام شماست'}
-          </p>
+          <p className="muted">{subtitle}</p>
         </div>
-        {(user.role === 'requester' || user.role === 'admin') && (
+        {canCreate && (
           <button className="btn primary" onClick={onNew}>
             + ثبت درخواست جدید
           </button>
@@ -74,12 +85,16 @@ export default function Dashboard({ user, onOpen, onNew }) {
           <span className="statlabel">کل درخواست‌ها</span>
         </div>
         <div className="statcard blue">
+          <span className="statnum">{stats.initial.toLocaleString('fa-IR')}</span>
+          <span className="statlabel">درخواست اولیه</span>
+        </div>
+        <div className="statcard blue">
           <span className="statnum">{stats.active.toLocaleString('fa-IR')}</span>
-          <span className="statlabel">در جریان</span>
+          <span className="statlabel">در جریان بخش‌ها</span>
         </div>
         <div className="statcard green">
           <span className="statnum">{stats.done.toLocaleString('fa-IR')}</span>
-          <span className="statlabel">تحویل نهایی‌شده</span>
+          <span className="statlabel">تائید و تکمیل‌شده</span>
         </div>
         <div className="statcard red">
           <span className="statnum">{stats.rejected.toLocaleString('fa-IR')}</span>
@@ -87,20 +102,18 @@ export default function Dashboard({ user, onOpen, onNew }) {
         </div>
       </div>
 
-      {user.role === 'admin' && (
-        <div className="chips">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={filter === f.key ? 'chip active' : 'chip'} onClick={() => setFilter(f.key)}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="chips">
+        {FILTERS.map((f) => (
+          <button key={f.key} className={filter === f.key ? 'chip active' : 'chip'} onClick={() => setFilter(f.key)}>
+            {f.label}
+          </button>
+        ))}
+      </div>
 
       {visible.length === 0 ? (
         <div className="empty">
           <p>درخواستی برای نمایش وجود ندارد.</p>
-          {user.role === 'requester' && (
+          {canCreate && (
             <p className="muted">برای شروع، از دکمه «ثبت درخواست جدید» استفاده کنید — ثبت اولیه می‌تواند ناقص باشد و بعداً ضمیمه اضافه شود.</p>
           )}
         </div>
@@ -113,9 +126,9 @@ export default function Dashboard({ user, onOpen, onNew }) {
                 <th>عنوان پروژه</th>
                 <th>سازمان</th>
                 <th>اولویت</th>
-                <th>وضعیت</th>
-                <th>پیشرفت</th>
+                <th>وضعیت / بخش جاری</th>
                 <th>برآورد هزینه</th>
+                <th>ثبت‌کننده</th>
                 <th>آخرین تغییر</th>
                 <th></th>
               </tr>
@@ -136,13 +149,8 @@ export default function Dashboard({ user, onOpen, onNew }) {
                       {STATUS_LABELS[r.status]}
                     </span>
                   </td>
-                  <td>
-                    <div className="mini-progress">
-                      <div className="mini-fill" style={{ width: r.progress_pct + '%' }} />
-                    </div>
-                    <span className="pct">{Math.round(r.progress_pct).toLocaleString('fa-IR')}٪</span>
-                  </td>
                   <td>{fmtMoney(r.estimated_cost)}</td>
+                  <td>{r.creator ? r.creator.full_name : '—'}</td>
                   <td className="muted nowrap">{fmtDate(r.updated_at)}</td>
                   <td>
                     <button className="btn small" onClick={(e) => { e.stopPropagation(); onOpen(r.id) }}>

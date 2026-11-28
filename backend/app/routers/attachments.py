@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Role, Status, User
+from ..models import Attachment, Role, User
+
+from .requests import _has_stage_access
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
-
-STAFF_ROLES = {Role.warehouse, Role.technical, Role.finance, Role.executor, Role.office}
 
 
 @router.get("/{attachment_id}/download")
@@ -24,9 +24,9 @@ def download_attachment(
         raise HTTPException(status_code=404, detail="ضمیمه یافت نشد")
     req = att.request
     allowed = (
-        user.role == Role.admin
+        user.role == Role.manager
         or req.created_by == user.id
-        or (user.role in STAFF_ROLES and req.status not in (Status.draft, Status.pending_approval))
+        or _has_stage_access(user, req)
     )
     if not allowed:
         raise HTTPException(status_code=403, detail="اجازه دانلود این فایل را ندارید")
