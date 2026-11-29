@@ -6,6 +6,7 @@ import Dashboard from './components/Dashboard'
 import RequestForm from './components/RequestForm'
 import RequestDetail from './components/RequestDetail'
 import UserManagement from './components/UserManagement'
+import ReportsPage from './components/ReportsPage'
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -58,6 +59,8 @@ export default function App() {
     page = <RequestDetail user={user} id={view.id} onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'users')
     page = <UserManagement user={user} onBack={() => setView({ name: 'dashboard' })} />
+  else if (view.name === 'reports')
+    page = <ReportsPage user={user} onOpen={(id) => setView({ name: 'detail', id })} />
   else page = <Dashboard user={user} onOpen={(id) => setView({ name: 'detail', id })} onNew={() => setView({ name: 'new' })} />
 
   return (
@@ -73,6 +76,9 @@ export default function App() {
         <nav className="topnav">
           <button className={view.name === 'dashboard' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'dashboard' })}>
             داشبورد
+          </button>
+          <button className={view.name === 'reports' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'reports' })}>
+            گزارشات
           </button>
           {isManager && (
             <button className={view.name === 'users' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'users' })}>

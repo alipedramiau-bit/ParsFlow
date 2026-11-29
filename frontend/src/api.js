@@ -31,9 +31,9 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
   return res.json()
 }
 
-/** دانلود ضمیمه با هدر توکن و ذخیره به‌صورت فایل */
-export async function downloadFile(id, name) {
-  const res = await fetch(`/api/attachments/${id}/download`, {
+/** دانلود فایل از مسیر دلخواه API با هدر توکن و ذخیره به‌صورت فایل */
+export async function fetchToDisk(path, name) {
+  const res = await fetch('/api' + path, {
     headers: { Authorization: `Bearer ${getToken()}` },
   })
   if (!res.ok) {
@@ -49,4 +49,9 @@ export async function downloadFile(id, name) {
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+/** دانلود ضمیمه با هدر توکن و ذخیره به‌صورت فایل */
+export async function downloadFile(id, name) {
+  return fetchToDisk(`/attachments/${id}/download`, name)
 }

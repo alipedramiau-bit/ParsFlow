@@ -59,6 +59,7 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 | `backend/app/routers/users.py` | مدیریت کاربران توسط منیجر: ساخت، ویرایش بخش‌ها/رمز، فعال‌سازی، حذف |
 | `backend/app/routers/requests.py` | ثبت درخواست، ضمیمه‌ها و **همه گذارهای چرخه کار** (نگاه به `docs/WORKFLOW.md`) |
 | `backend/app/routers/attachments.py` | دانلود امن ضمیمه با چک دسترسی |
+| `backend/app/routers/reports.py` | گزارشات: خلاصه آماری چرخه کار و خروجی CSV — با همان دامنه دسترسی فهرست درخواست‌ها |
 | `frontend/src/labels.js` | **تمام** برچسب‌های فارسی وضعیت/بخش/اولویت + `hasSection` |
 | `frontend/src/api.js` | کلاینت fetch با هدر Authorization و دانلود فایل |
 | `frontend/src/components/` | LoginPage، Dashboard، RequestForm، RequestDetail، UserManagement |

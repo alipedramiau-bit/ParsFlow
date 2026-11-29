@@ -1172,3 +1172,102 @@ table.grid tbody tr:hover {
   font-size: 0.82rem;
   margin-top: 10px;
 }
+
+/* ---------- گزارشات ---------- */
+.reportgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.reportgrid .card h2 {
+  margin-bottom: 8px;
+}
+
+.muted.small {
+  font-size: 0.82rem;
+  margin: 4px 0 12px;
+}
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.barrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barlabel {
+  width: 132px;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}
+
+.bartrack {
+  flex: 1;
+  height: 14px;
+  background: #eef2f7;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.barfill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+.barval {
+  min-width: 88px;
+  flex-shrink: 0;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.trendchips {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trendchip {
+  flex: 1;
+  min-width: 120px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.trendchip .num {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.trendchip.green .num {
+  color: #16a34a;
+}
+
+.trendchip.red .num {
+  color: #dc2626;
+}
+
+@media (max-width: 860px) {
+  .reportgrid {
+    grid-template-columns: 1fr;
+  }
+
+  .barlabel {
+    width: 104px;
+    font-size: 0.8rem;
+  }
+}
