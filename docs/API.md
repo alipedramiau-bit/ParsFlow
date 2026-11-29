@@ -80,13 +80,13 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `GET /api/requests` | همه | فهرست بر اساس دسترسی (+ فیلتر `?status=`) |
 | `GET /api/requests/{id}` | مجاز به مشاهده | جزئیات کامل + ضمیمه‌ها + تاریخچه |
 | `POST /api/requests/{id}/attachments` | صاحب درخواست یا منیجر | افزودن ضمیمه |
-| `POST /api/requests/{id}/submit` | صاحب درخواست یا منیجر | ارسال به دپارتمان فروش |
+| `POST /api/requests/{id}/submit` | صاحب درخواست یا منیجر | ارسال به مرحله مقصد (پیش‌فرض: دپارتمان فروش) |
 | `POST /api/requests/{id}/reject` | صاحب درخواست یا منیجر | انصراف از درخواست اولیه (دلیل الزامی) |
-| `POST /api/requests/{id}/sales` | بخش `sales` | تایید فروش → انبار، یا رد |
-| `POST /api/requests/{id}/warehouse` | بخش `warehouse` | تامین تجهیزات → فنی، یا رد |
-| `POST /api/requests/{id}/technical` | بخش `technical` | تایید فنی → مالی، یا رد |
-| `POST /api/requests/{id}/finance` | بخش `finance` | برآورد هزینه → تائید نهایی، یا رد |
-| `POST /api/requests/{id}/final` | بخش `final` | تائید نهایی یا رد |
+| `POST /api/requests/{id}/sales` | بخش `sales` | تایید فروش → مرحله انتخابی (پیش‌فرض: انبار)، یا رد |
+| `POST /api/requests/{id}/warehouse` | بخش `warehouse` | تامین تجهیزات → مرحله انتخابی (پیش‌فرض: فنی)، یا رد |
+| `POST /api/requests/{id}/technical` | بخش `technical` | تایید فنی → مرحله انتخابی (پیش‌فرض: مالی)، یا رد |
+| `POST /api/requests/{id}/finance` | بخش `finance` | برآورد هزینه → مرحله انتخابی (پیش‌فرض: تائید نهایی)، یا رد |
+| `POST /api/requests/{id}/final` | بخش `final` | تائید نهایی (اتمام چرخه)، بازگشت به مرحله قبل با `to_stage`، یا رد |
 | `GET /api/attachments/{id}/download` | مجاز | دانلود فایل ضمیمه |
 
 جزئیات گذارها و قواعد وضعیت‌ها در `docs/WORKFLOW.md` است.
@@ -223,15 +223,15 @@ curl -X POST http://localhost:8003/api/requests \
 
 | اندپوینت | بدنه JSON | قیدها |
 |---|---|---|
-| `/{id}/submit` | `{"note": ""}` | فقط از وضعیت `initial` → `sales` |
+| `/{id}/submit` | `{"note": "", "to_stage": "warehouse"}` | فقط از وضعیت `initial`؛ پیش‌فرض → `sales` |
 | `/{id}/reject` | `{"note": "دلیل"}` | فقط از وضعیت `initial`؛ یادداشت **الزامی** (۱–۲۰۰۰ کاراکتر) |
-| `/{id}/sales` | `{"approve": true, "note": ""}` | فقط از وضعیت `sales` |
-| `/{id}/warehouse` | `{"approve": true, "note": ""}` | فقط از وضعیت `warehouse` |
-| `/{id}/technical` | `{"approve": true, "note": ""}` | فقط از وضعیت `technical` |
-| `/{id}/finance` | `{"approve": true, "estimated_cost": 1250000000, "note": ""}` | هزینه **الزامی**، عدد صحیح ≥ ۰ (ریال)؛ فقط از وضعیت `finance` |
-| `/{id}/final` | `{"approve": true, "note": ""}` | فقط از وضعیت `final_approval` |
+| `/{id}/sales` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `sales`؛ پیش‌فرض → `warehouse` |
+| `/{id}/warehouse` | `{"approve": true, "note": "", "to_stage": "technical"}` | فقط از وضعیت `warehouse`؛ پیش‌فرض → `technical` |
+| `/{id}/technical` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `technical`؛ پیش‌فرض → `finance` |
+| `/{id}/finance` | `{"approve": true, "estimated_cost": 1250000000, "note": "", "to_stage": "final"}` | هزینه **الزامی**، عدد صحیح ≥ ۰ (ریال)؛ فقط از وضعیت `finance`؛ پیش‌فرض → `final_approval` |
+| `/{id}/final` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `final_approval`؛ **بدون** `to_stage` → `completed` |
 
-همه یادداشت‌ها حداکثر ۲۰۰۰ کاراکتر دارند. هر بخش عملیاتی با `approve:false` درخواست را به `rejected` می‌برد (وضعیت پایانی). اقدام در وضعیت نامناسب → `400`؛ اقدام بدون دسترسی بخش → `403`.
+همه یادداشت‌ها حداکثر ۲۰۰۰ کاراکتر دارند. **`to_stage` (اختیاری، از نسخه ۱٫۲):** مرحله مقصد را کاربرِ همان مرحله انتخاب می‌کند — یکی از `initial/sales/warehouse/technical/finance/final`؛ پرش چند مرحله رو به جلو یا بازگشت به مرحله قبل هر دو مجازند، فقط انتخاب **همان مرحله فعلی** → `400`. مقدار ناشناخته → `422`. هر بخش عملیاتی با `approve:false` درخواست را به `rejected` می‌برد (وضعیت پایانی؛ `to_stage` نادیده گرفته می‌شود). اقدام در وضعیت نامناسب → `400`؛ اقدام بدون دسترسی بخش → `403`.
 
 ### `POST /api/requests/{id}/attachments`
 

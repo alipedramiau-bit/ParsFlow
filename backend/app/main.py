@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
-    version="1.1.1",
+    version="1.2.0",
     lifespan=lifespan,
 )
 

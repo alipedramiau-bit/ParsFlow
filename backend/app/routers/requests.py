@@ -1,4 +1,5 @@
-"""روتر اصلی چرخه کار: ثبت درخواست اولیه و گذر از فروش → انبار → فنی → مالی → تائید نهایی"""
+"""روتر اصلی چرخه کار: ثبت درخواست و عبور از بخش‌ها — کاربرِ هر مرحله مقصد را انتخاب می‌کند
+(پیش‌فرض: مرحله بعدی؛ با to_stage می‌توان چند مرحله جلو پرید یا به مرحله قبل بازگشت)"""
 import uuid
 from pathlib import Path
 from typing import List
@@ -37,6 +38,25 @@ SECTION_TO_STATUS = {
     Section.finance: Status.finance,
     Section.final: Status.final_approval,
 }
+
+# مقصدهای مجاز چرخه کار: هر شش بخش (کلید = مقدار فیلد to_stage در API)
+CYCLE_TARGETS = {Section.initial: Status.initial, **SECTION_TO_STATUS}
+
+
+def _resolve_target(to_stage: Section | None, current: Section, default: Status) -> Status:
+    """تبدیل انتخاب مقصد کاربر به وضعیت — None یعنی مرحله پیش‌فرض (بعدی).
+
+    کاربرِ هر مرحله می‌تواند درخواست را چند مرحله جلو ببرد (پرش) یا به مرحله قبل‌تر
+    بازگرداند؛ تنها مقصد نامعتبر، همان مرحله فعلی است (اقدام بدون جابه‌جایی).
+    """
+    if to_stage is None:
+        return default
+    if to_stage == current:
+        raise HTTPException(
+            status_code=400,
+            detail="مرحله مقصد نمی‌تواند همان مرحله فعلی باشد",
+        )
+    return CYCLE_TARGETS[to_stage]
 
 
 def _get_request(db: Session, rid: int) -> WorkRequest:
@@ -198,15 +218,16 @@ def upload_attachments(
 
 @router.post("/{rid}/submit", response_model=RequestOut)
 def submit_request(rid: int, body: SubmitIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ارسال درخواست اولیه به دپارتمان فروش توسط کارشناس ثبت"""
+    """ارسال درخواست اولیه توسط کارشناس ثبت — مقصد پیش‌فرض فروش، یا بخش دیگری با to_stage"""
     req = _get_request(db, rid)
     if user.role != Role.manager and not _is_owner(user, req):
         raise HTTPException(status_code=403, detail="فقط کارشناس ثبت می‌تواند درخواست را ارسال کند")
     if req.status != Status.initial:
         raise HTTPException(status_code=400, detail="این درخواست در وضعیت درخواست اولیه نیست")
     old = req.status
-    req.status = Status.sales
-    _log(db, req, "submit", Status.sales, user, body.note, from_status=old)
+    target = _resolve_target(body.to_stage, Section.initial, Status.sales)
+    req.status = target
+    _log(db, req, "submit", target, user, body.note, from_status=old)
     db.commit()
     db.refresh(req)
     return req
@@ -239,8 +260,8 @@ def sales_action(rid: int, body: SalesIn, user: User = Depends(require_sections(
     old = req.status
     if body.approve:
         req.sales_note = body.note.strip() or None
-        req.status = Status.warehouse
-        _log(db, req, "sales", Status.warehouse, user, body.note, from_status=old)
+        req.status = _resolve_target(body.to_stage, Section.sales, Status.warehouse)
+        _log(db, req, "sales", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -260,8 +281,8 @@ def warehouse_action(rid: int, body: WarehouseIn, user: User = Depends(require_s
     old = req.status
     if body.approve:
         req.warehouse_note = body.note.strip() or None
-        req.status = Status.technical
-        _log(db, req, "warehouse", Status.technical, user, body.note, from_status=old)
+        req.status = _resolve_target(body.to_stage, Section.warehouse, Status.technical)
+        _log(db, req, "warehouse", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -281,8 +302,8 @@ def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_s
     old = req.status
     if body.approve:
         req.technical_note = body.note.strip() or None
-        req.status = Status.finance
-        _log(db, req, "technical", Status.finance, user, body.note, from_status=old)
+        req.status = _resolve_target(body.to_stage, Section.technical, Status.finance)
+        _log(db, req, "technical", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -304,8 +325,8 @@ def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_secti
     req.estimated_cost = body.estimated_cost
     req.finance_note = body.note.strip() or None
     if body.approve:
-        req.status = Status.final_approval
-        _log(db, req, "finance", Status.final_approval, user, body.note, from_status=old)
+        req.status = _resolve_target(body.to_stage, Section.finance, Status.final_approval)
+        _log(db, req, "finance", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
@@ -326,8 +347,9 @@ def final_action(rid: int, body: FinalIn, user: User = Depends(require_sections(
     old = req.status
     req.final_note = body.note.strip() or None
     if body.approve:
-        req.status = Status.completed
-        _log(db, req, "final", Status.completed, user, body.note, from_status=old)
+        # بدون to_stage درخواست تکمیل می‌شود؛ با to_stage به مرحله انتخابی بازمی‌گردد
+        req.status = _resolve_target(body.to_stage, Section.final, Status.completed)
+        _log(db, req, "final", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
         _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)

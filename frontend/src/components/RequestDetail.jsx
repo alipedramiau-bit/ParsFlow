@@ -7,6 +7,8 @@ import {
   STATUS_COLORS,
   STATUS_LABELS,
   STAGES,
+  SECTION_LABELS,
+  SECTION_SHORT,
   ROLE_LABELS,
   fmtDate,
   fmtMoney,
@@ -32,6 +34,17 @@ const STAGE_ACTOR = {
   final_approval: 'کارشناس تائید نهایی',
 }
 
+// کلیدهای شش بخش چرخه کار — برای دراپ‌داون «انتقال به مرحله» (مقصد انتخابی کاربر)
+const CYCLE_SECTIONS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
+const STATUS_SECTION = {
+  initial: 'initial',
+  sales: 'sales',
+  warehouse: 'warehouse',
+  technical: 'technical',
+  finance: 'finance',
+  final_approval: 'final',
+}
+
 export default function RequestDetail({ user, id, onBack }) {
   const [req, setReq] = useState(null)
   const [error, setError] = useState('')
@@ -42,6 +55,7 @@ export default function RequestDetail({ user, id, onBack }) {
   const [note, setNote] = useState('')
   const [estCost, setEstCost] = useState('')
   const [upFiles, setUpFiles] = useState([])
+  const [target, setTarget] = useState('') // مقصد انتخابی در دراپ‌داون «انتقال به مرحله»
 
   async function load(showErr = true) {
     try {
@@ -58,6 +72,11 @@ export default function RequestDetail({ user, id, onBack }) {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  // با تغییر وضعیت درخواست، انتخاب مقصد به پیش‌فرض (مرحله بعدی) برمی‌گردد
+  useEffect(() => {
+    setTarget('')
+  }, [req?.status])
 
   if (error && !req) return <div className="alert error">{error}</div>
   if (!req) return <div className="boot">در حال دریافت جزئیات…</div>
@@ -130,6 +149,32 @@ export default function RequestDetail({ user, id, onBack }) {
 
   const stageIdx = STAGES.indexOf(req.status)
   const isCurrent = (section, status) => req.status === status && hasSection(user, section)
+
+  // دراپ‌داون «انتقال به مرحله»: همه بخش‌ها به‌جز مرحله فعلی — پیش‌فرض: مرحله بعدی
+  function destinationSelect(curStatus, nextStatus) {
+    const curKey = STATUS_SECTION[curStatus]
+    const nextKey = STATUS_SECTION[nextStatus]
+    return (
+      <>
+        <label className="inlabel">
+          انتقال به مرحله <span className="muted">(می‌توانید چند مرحله جلو بروید یا به مرحله قبل برگردید)</span>
+        </label>
+        <select value={target || nextKey} onChange={(e) => setTarget(e.target.value)}>
+          {CYCLE_SECTIONS.filter((s) => s !== curKey).map((s) => (
+            <option key={s} value={s}>
+              {s === nextKey
+                ? `مرحله بعد — ${SECTION_LABELS[s]}`
+                : CYCLE_SECTIONS.indexOf(s) < CYCLE_SECTIONS.indexOf(curKey)
+                  ? `بازگشت به ${SECTION_LABELS[s]}`
+                  : `پرش به ${SECTION_LABELS[s]}`}
+            </option>
+          ))}
+        </select>
+      </>
+    )
+  }
+  const dest = (nextKey) => target || nextKey
+  const destMsg = (nextKey) => `ثبت شد؛ ارجاع به «${SECTION_SHORT[dest(nextKey)]}»`
 
   return (
     <div className="detail">
@@ -283,11 +328,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۱: درخواست اولیه */}
           {(isManager || isOwner) && req.status === 'initial' && (
             <div className="actionbox">
-              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. پس از تکمیل اطلاعات آن را به دپارتمان فروش ارسال کنید یا از درخواست انصراف دهید.</p>
+              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. مرحله مقصد را انتخاب کنید (پیش‌فرض: دپارتمان فروش)، یادداشت را بنویسید و ارسال کنید — یا از درخواست انصراف دهید.</p>
+              {destinationSelect('initial', 'sales')}
               <textarea rows={2} placeholder="یادداشت (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/submit`, { note }, 'درخواست به دپارتمان فروش ارسال شد')}>
-                  ارسال به دپارتمان فروش
+                <button
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => run(`/requests/${id}/submit`, { note, to_stage: dest('sales') }, `درخواست به «${SECTION_SHORT[dest('sales')]}» ارسال شد`)}
+                >
+                  ارسال به «{SECTION_SHORT[dest('sales')]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={withdraw}>
                   ✗ انصراف از درخواست
@@ -299,11 +349,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۲: دپارتمان فروش */}
           {isCurrent('sales', 'sales') && (
             <div className="actionbox">
-              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید؛ با تایید به دپارتمان انبار ارجاع می‌شود.</p>
+              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید، سپس مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان انبار است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('sales', 'warehouse')}
               <textarea rows={3} placeholder="نتیجه بررسی فروش…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/sales`, { approve: true, note }, 'تایید شد؛ ارجاع به دپارتمان انبار')}>
-                  ✓ تایید → دپارتمان انبار
+                <button
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => run(`/requests/${id}/sales`, { approve: true, note, to_stage: dest('warehouse') }, destMsg('warehouse'))}
+                >
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('warehouse')]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/sales`)}>
                   ✗ رد درخواست
@@ -315,11 +370,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۳: دپارتمان انبار */}
           {isCurrent('warehouse', 'warehouse') && (
             <div className="actionbox">
-              <p className="actionhint">میزان تامین تجهیزات را ثبت و درخواست را به دپارتمان فنی ارجاع دهید.</p>
+              <p className="actionhint">میزان تامین تجهیزات را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان فنی است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('warehouse', 'technical')}
               <textarea rows={3} placeholder="فهرست تجهیزات تامین‌شده / توضیحات…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note }, 'تامین ثبت شد؛ ارجاع به دپارتمان فنی')}>
-                  ✓ تامین شد → دپارتمان فنی
+                <button
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note, to_stage: dest('technical') }, destMsg('technical'))}
+                >
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('technical')]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/warehouse`)}>
                   ✗ امکان تامین نیست
@@ -331,11 +391,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۴: دپارتمان فنی */}
           {isCurrent('technical', 'technical') && (
             <div className="actionbox">
-              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید؛ با تایید به دپارتمان مالی ارجاع می‌شود.</p>
+              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان مالی است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('technical', 'finance')}
               <textarea rows={3} placeholder="نظر فنی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
-                <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/technical`, { approve: true, note }, 'تایید فنی ثبت شد؛ ارجاع به دپارتمان مالی')}>
-                  ✓ تایید → دپارتمان مالی
+                <button
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => run(`/requests/${id}/technical`, { approve: true, note, to_stage: dest('finance') }, destMsg('finance'))}
+                >
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('finance')]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/technical`)}>
                   ✗ رد درخواست
@@ -347,7 +412,8 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۵: دپارتمان مالی */}
           {isCurrent('finance', 'finance') && (
             <div className="actionbox">
-              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید؛ با تایید، درخواست به مرحله تائید نهایی می‌رود.</p>
+              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض تائید نهایی است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
+              {destinationSelect('finance', 'final_approval')}
               <label className="inlabel">برآورد هزینه (ریال) <span className="req">*</span></label>
               <input type="number" min="0" placeholder="مثال: 1850000000" value={estCost} onChange={(e) => setEstCost(e.target.value)} className="ltr" />
               <textarea rows={2} placeholder="توضیح برآورد (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -355,9 +421,9 @@ export default function RequestDetail({ user, id, onBack }) {
                 <button
                   className="btn primary"
                   disabled={busy || estCost === ''}
-                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note }, 'برآورد ثبت شد؛ ارجاع به تائید نهایی')}
+                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note, to_stage: dest('final_approval') }, destMsg('final_approval'))}
                 >
-                  ✓ ثبت برآورد → تائید نهایی
+                  ✓ ثبت برآورد و انتقال به «{SECTION_SHORT[dest('final_approval')]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/finance`)}>
                   ✗ رد درخواست
@@ -369,11 +435,27 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۶: تائید نهایی */}
           {isCurrent('final', 'final_approval') && (
             <div className="actionbox">
-              <p className="actionhint">با تائید شما چرخه کار کامل می‌شود؛ در صورت رد، دلیل باید ثبت شود.</p>
+              <p className="actionhint">با «تائید نهایی چرخه کار» درخواست تکمیل می‌شود؛ یا مرحله‌ای برای بازگشت انتخاب کنید تا درخواست برای بررسی مجدد به آن بخش برود — رد با ثبت دلیل هم ممکن است.</p>
+              <label className="inlabel">
+                بازگشت به مرحله <span className="muted">(خالی = تائید نهایی و پایان چرخه)</span>
+              </label>
+              <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                <option value="">— بدون بازگشت: تائید نهایی و اتمام چرخه —</option>
+                {CYCLE_SECTIONS.filter((s) => s !== 'final').map((s) => (
+                  <option key={s} value={s}>بازگشت به {SECTION_LABELS[s]}</option>
+                ))}
+              </select>
               <textarea rows={2} placeholder="نتیجه بررسی نهایی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button className="btn primary" disabled={busy} onClick={() => run(`/requests/${id}/final`, { approve: true, note }, 'تائید نهایی ثبت شد؛ چرخه کار کامل شد')}>
                   ✓ تائید نهایی چرخه کار
+                </button>
+                <button
+                  className="btn"
+                  disabled={busy || !target}
+                  onClick={() => run(`/requests/${id}/final`, { approve: true, note, to_stage: target }, `درخواست به «${SECTION_SHORT[target]}» بازگشت`)}
+                >
+                  ↩ بازگشت به مرحله انتخاب‌شده
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/final`)}>
                   ✗ رد درخواست

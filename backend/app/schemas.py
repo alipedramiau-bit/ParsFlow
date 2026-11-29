@@ -93,36 +93,48 @@ class RequestOut(RequestBrief):
 
 
 # ---------- ورودی اقدامات هر بخش ----------
+# to_stage: انتخاب آزاد مرحله مقصد توسط کاربرِ همان مرحله — None یعنی مرحله بعدی پیش‌فرض.
+# مقصد می‌تواند چند مرحله جلوتر (پرش) یا هر مرحله قبل‌تر (بازگشت) باشد؛ فقط همان مرحله فعلی مجاز نیست.
 
 
 class SubmitIn(BaseModel):
+    """ارسال درخواست اولیه — پیش‌فرض مقصد: دپارتمان فروش"""
+
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class SalesIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class WarehouseIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class TechnicalIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class FinanceIn(BaseModel):
     approve: bool = True
     estimated_cost: int = Field(..., ge=0, description="برآورد هزینه به ریال")
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class FinalIn(BaseModel):
+    """تائید نهایی — بدون to_stage درخواست تکمیل می‌شود؛ با to_stage به مرحله انتخابی بازمی‌گردد"""
+
     approve: bool = True
     note: str = Field("", max_length=2000)
+    to_stage: Optional[Section] = None
 
 
 class RejectIn(BaseModel):

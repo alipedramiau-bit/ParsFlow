@@ -521,6 +521,7 @@ table.grid tbody tr:hover {
 .form select,
 .form textarea,
 .actionbox input,
+.actionbox select,
 .actionbox textarea {
   width: 100%;
   border: 1px solid var(--border);
@@ -536,6 +537,7 @@ table.grid tbody tr:hover {
 .form select:focus,
 .form textarea:focus,
 .actionbox input:focus,
+.actionbox select:focus,
 .actionbox textarea:focus {
   outline: 2px solid var(--primary);
   outline-offset: 0;
