@@ -4,6 +4,12 @@
 
 قالب این فایل بر اساس [Keep a Changelog](https://keepachangelog.com/fa/1.1.0/) و نسخه‌گذاری بر اساس [Semantic Versioning](https://semver.org/lang/fa/) است. برای جزئیات هر تغییر به کامیت‌های مربوط در مخزن مراجعه کنید.
 
+## [1.1.1] - 2026-11-28
+
+### افزوده شد
+
+- **تشخیص دیتابیس قدیمی در اجرا:** پیش از شروع سرور، اسکیمای دیتابیس بررسی می‌شود؛ اگر فایل `wparsa.db` مربوط به نسخه ۱٫۰ باشد، به‌جای خطای رمزآلود SQL (`no such column: users.is_active`)، پیام فارسی روشن با دستور دقیق رفع مشکل (`rm wparsa.db`) نمایش داده شده و سرور با کد خروج ۱ متوقف می‌شود (`backend/app/main.py` + لانچر `backend/main.py`).
+
 ## [1.1.0] - 2026-11-28
 
 ### تغییر یافته (شکننده — Breaking)
@@ -75,6 +81,7 @@
 - **استقرار تک‌سرویسی**: در صورت وجود بیلد فرانت‌اند (`frontend/dist`)، همان سرور FastAPI آن را روی پورت `8003` سرو می‌کند.
 - محیط‌های پیکربندی: `WPARSA_SECRET`، `WPARSA_DB`، `WPARSA_UPLOADS`، `WPARSA_TOKEN_MINUTES`.
 
+[1.1.1]: https://github.com/alipedramiau-bit/wparsa/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/alipedramiau-bit/wparsa/compare/deaf99c...v1.1.0
 [1.0.4]: https://github.com/alipedramiau-bit/wparsa/compare/2d18a0c...v1.0.4
 [1.0.3]: https://github.com/alipedramiau-bit/wparsa/compare/7f3c5b5...v1.0.3

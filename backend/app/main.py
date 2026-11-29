@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect
 
 from . import config
 from .auth import hash_password
@@ -24,6 +25,29 @@ DEMO_USERS = [
     ("approver", "123456", "مریم صادقی — کارشناس تائید نهایی", Role.user, [Section.final]),
     ("multitask", "123456", "سمیه نوری — کاربر چندبخشی (فروش + مالی)", Role.user, [Section.sales, Section.finance]),
 ]
+
+
+def _ensure_schema_is_current() -> None:
+    """تشخیص دیتابیس قدیمی (نسخه ۱٫۰) و توقف با پیام روشن — create_all جدول موجود را ارتقا نمی‌دهد"""
+    insp = inspect(engine)
+    if insp.has_table("users"):
+        cols = {c["name"] for c in insp.get_columns("users")}
+        if cols and "is_active" not in cols:
+            raise RuntimeError(
+                "\n" + "=" * 70 +
+                "\n❌ دیتابیس شما از نسخه قدیمی ۱٫۰ وپارساست و با نسخه ۱٫۱ ناسازگار است."
+                "\n   ساختار جدول‌ها در نسخه ۱٫۱ تغییر کرده (بخش‌ها + سیستم منیجر)."
+                "\n✅ راه‌حل: فایل دیتابیس قدیمی را حذف و سرور را دوباره اجرا کنید تا با ساختار جدید ساخته شود:"
+                "\n       rm backend/wparsa.db        (از ریشه پروژه)"
+                "\n   یا اگر از پوشه backend اجرا می‌کنید:"
+                "\n       rm wparsa.db"
+                "\n⚠️  داده‌های نسخه ۱٫۰ قابل انتقال خودکار نیستند؛ اگر داده واقعی دارید قبل از حذف بکاپ بگیرید."
+                "\n" + "=" * 70
+            )
+
+
+# چک اسکیما در زمان import — پیش از شروع uvicorn تا پیام خطا بدون traceback نمایش داده شود
+_ensure_schema_is_current()
 
 
 @asynccontextmanager
@@ -55,7 +79,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
-    version="1.1.0",
+    version="1.1.1",
     lifespan=lifespan,
 )
 

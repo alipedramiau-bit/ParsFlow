@@ -4,12 +4,19 @@
     uvicorn app.main:app --host 0.0.0.0 --port 8003
 
 - پورت: 8003  |  داکیومنت تعاملی: http://localhost:8003/docs
-- در اولین اجرا دیتابیس SQLite و کاربران نمونه ساخته می‌شوند (مدیر: WparsA / WparsA)
+- در اولین اجرا دیتابیس SQLite، کاربران نمونه (منیجر: manager / WparsA) و داده نمونه ساخته می‌شوند
 - اگر frontend/dist بیلد شده باشد، همین فرآیند فرانت‌اند را هم روی 8003 سرو می‌کند
 """
+import sys
+
 import uvicorn
 
-from app.main import app
+try:
+    from app.main import app
+except RuntimeError as err:
+    # مثلاً دیتابیس قدیمی نسخه ۱٫۰ — پیام فارسی روشن بدون traceback
+    print(err)
+    sys.exit(1)
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)
