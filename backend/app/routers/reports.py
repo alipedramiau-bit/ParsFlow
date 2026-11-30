@@ -348,3 +348,66 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ---------- خروجی CSV به تفکیک مرحله ----------
+
+# همه مرحله‌های قابل خروجی گرفتن — شش مرحله چرخه + تکمیل‌شده و ردشده
+EXPORT_STAGES = {s.value: s for s in list(Status)}
+
+
+@router.get("/stage.csv")
+def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """خروجی CSV درخواست‌های یک مرحله مشخص (صف همان مرحله) — منیجر همه مراحل،
+    کاربر بخش فقط مراحل بخش‌های مجاز خودش؛ درخواست‌های ساخته خود کاربر همیشه داخل دامنه می‌مانند"""
+    if stage not in EXPORT_STAGES:
+        raise HTTPException(
+            status_code=400,
+            detail="مرحله نامعتبر است — مراحل مجاز: initial، sales، warehouse، technical، finance، final_approval، completed، rejected",
+        )
+    target = EXPORT_STAGES[stage]
+    if user.role != Role.manager:
+        allowed = {st for sec, st in SECTION_TO_STATUS.items() if user.has_section(sec)}
+        if target in SECTION_TO_STATUS.values() and target not in allowed:
+            raise HTTPException(status_code=403, detail="خروجی این مرحله فقط برای بخش مربوط یا منیجر است")
+    reqs = [r for r in _visible_requests(user, db) if r.status == target]
+    now = _utcnow_naive()
+    logs_by_req = _logs_by_request(user, db, reqs)
+
+    buf = io.StringIO()
+    buf.write("\ufeff")  # BOM — اکسل بدون این کاراکتر، فارسی را خراب نمایش می‌دهد
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "شناسه",
+            "عنوان",
+            "سازمان",
+            "ثبت‌کننده",
+            "اولویت",
+            "برآورد هزینه (ریال)",
+            "تاریخ ثبت",
+            "روز از آخرین جابه‌جایی",
+        ]
+    )
+    for r in reqs:
+        group = logs_by_req.get(r.id, [])
+        stuck_days = round((now - group[-1].created_at).total_seconds() / 86400, 1) if group else 0.0
+        writer.writerow(
+            [
+                r.id,
+                r.title,
+                r.org_name,
+                r.creator.full_name if r.creator else "",
+                PRIORITY_FA[r.priority],
+                r.estimated_cost if r.estimated_cost is not None else "",
+                r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",
+                stuck_days,
+            ]
+        )
+
+    filename = f"wparsa-stage-{stage}-{now:%Y%m%d}.csv"
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

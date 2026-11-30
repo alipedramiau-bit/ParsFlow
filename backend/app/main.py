@@ -11,7 +11,7 @@ from .auth import hash_password
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_requests
 from .models import Role, Section, User, WorkRequest
-from .routers import attachments, auth_router, messages, reports, requests, users
+from .routers import admin, attachments, auth_router, messages, reports, requests, users
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
 # دسترسی هر کاربر با فهرست بخش‌ها تعیین می‌شود؛ منیجر کاربران و دسترسی‌ها را مدیریت می‌کند
@@ -96,7 +96,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
-    version="1.5.0",
+    version=config.APP_VERSION,
     lifespan=lifespan,
 )
 
@@ -114,6 +114,7 @@ app.include_router(requests.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)
 app.include_router(messages.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/health")

@@ -121,6 +121,23 @@ export default function ReportsPage({ user, onOpen }) {
     }
   }
 
+  async function exportStageCsv(stage) {
+    setBusy(true)
+    try {
+      await fetchToDisk(`/reports/stage.csv?stage=${stage}`, `wparsa-stage-${stage}.csv`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // مراحل قابل خروجی گرفتن: منیجر همه؛ کاربر دیگر مراحل بخش‌های مجاز خود + ساخته‌هایش
+  const SECTION_STATUS = { initial: 'initial', sales: 'sales', warehouse: 'warehouse', technical: 'technical', finance: 'finance', final: 'final_approval' }
+  const exportStages = isManager
+    ? CYCLE.concat(['completed', 'rejected'])
+    : [...new Set(['initial', 'completed', 'rejected', ...(user.sections || []).map((s) => SECTION_STATUS[s] || s)])]
+
   return (
     <div className="reports">
       <div className="pagehead">
@@ -201,6 +218,20 @@ export default function ReportsPage({ user, onOpen }) {
               </>
             )}
           </p>
+        </div>
+      </div>
+
+      {/* خروجی CSV به تفکیک مرحله */}
+      <div className="card">
+        <h2>خروجی CSV به تفکیک مرحله</h2>
+        <p className="muted small">فایل اکسل درخواست‌های همان مرحله (صف همان مرحله با تاریخ ثبت و روزهای بدون جابه‌جایی) — فقط درخواست‌های در دامنه دسترسی شما</p>
+        <div className="stagechips">
+          {exportStages.map((k) => (
+            <button key={k} className="stagechip" onClick={() => exportStageCsv(k)} disabled={busy}>
+              {STATUS_LABELS[k] || k}
+              <span className="chipcount">{(rep.by_status[k] || 0).toLocaleString('fa-IR')}</span>
+            </button>
+          ))}
         </div>
       </div>
 

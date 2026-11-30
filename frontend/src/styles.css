@@ -1472,3 +1472,38 @@ table.grid tbody tr:hover {
     min-width: 100%;
   }
 }
+
+.stagechips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stagechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 99px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+
+.stagechip:hover {
+  border-color: var(--primary);
+  background: #f0f7ff;
+}
+
+.chipcount {
+  background: var(--primary);
+  color: #fff;
+  border-radius: 99px;
+  min-width: 22px;
+  text-align: center;
+  padding: 1px 7px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}

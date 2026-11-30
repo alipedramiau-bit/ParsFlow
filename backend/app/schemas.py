@@ -21,11 +21,12 @@ class UserOut(BaseModel):
 
 
 class UserCreate(BaseModel):
-    """تعریف کاربر جدید توسط منیجر — دسترسی از طریق فهرست بخش‌ها تعیین می‌شود"""
+    """تعریف کاربر جدید توسط منیجر — با role=manager مدیر سامانه با دسترسی کامل ساخته می‌شود"""
 
     username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=2, max_length=120)
+    role: str = Field("user", max_length=20)  # user | manager — اعتبارسنجی در روتر
     sections: list[Section] = []
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
     email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
@@ -34,6 +35,7 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, min_length=2, max_length=120)
     password: Optional[str] = Field(None, min_length=6, max_length=128)
+    role: Optional[str] = Field(None, max_length=20)  # user | manager — اعتبارسنجی در روتر
     sections: Optional[list[Section]] = None
     is_active: Optional[bool] = None
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")

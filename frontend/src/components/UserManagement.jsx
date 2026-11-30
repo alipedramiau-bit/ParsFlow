@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, fetchToDisk } from '../api'
 import { SECTION_LABELS, SECTION_SHORT, fmtDate } from '../labels'
 
 const SECTION_KEYS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
-const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', sections: [] }
+const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', role: 'user', sections: [] }
 
 export default function UserManagement({ user, onBack }) {
   const [items, setItems] = useState(null)
@@ -12,6 +12,7 @@ export default function UserManagement({ user, onBack }) {
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [editingId, setEditingId] = useState(null)
+  const [restoreFile, setRestoreFile] = useState(null)
 
   async function load() {
     try {
@@ -34,7 +35,7 @@ export default function UserManagement({ user, onBack }) {
 
   function startEdit(u) {
     setEditingId(u.id)
-    setForm({ username: u.username, full_name: u.full_name, password: '', phone: u.phone || '', email: u.email || '', sections: [...(u.sections || [])] })
+    setForm({ username: u.username, full_name: u.full_name, password: '', phone: u.phone || '', email: u.email || '', role: u.role, sections: [...(u.sections || [])] })
     setError('')
     setMsg('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -47,13 +48,13 @@ export default function UserManagement({ user, onBack }) {
 
   async function submit(e) {
     e.preventDefault()
-    if (form.sections.length === 0 && !window.confirm('این کاربر بدون دسترسی به هیچ بخشی ساخته می‌شود. ادامه می‌دهید؟')) return
+    if (form.role !== 'manager' && form.sections.length === 0 && !window.confirm('این کاربر بدون دسترسی به هیچ بخشی ساخته می‌شود. ادامه می‌دهید؟')) return
     setBusy(true)
     setError('')
     setMsg('')
     try {
       if (editingId) {
-        const body = { full_name: form.full_name, sections: form.sections, phone: form.phone, email: form.email }
+        const body = { full_name: form.full_name, role: form.role, sections: form.role === 'manager' ? [] : form.sections, phone: form.phone, email: form.email }
         if (form.password) body.password = form.password
         await api(`/users/${editingId}`, { method: 'PUT', body })
         setMsg(`کاربر «${form.username}» به‌روزرسانی شد`)
@@ -64,17 +65,59 @@ export default function UserManagement({ user, onBack }) {
             username: form.username.trim(),
             password: form.password,
             full_name: form.full_name,
+            role: form.role,
             phone: form.phone,
             email: form.email,
-            sections: form.sections,
+            sections: form.role === 'manager' ? [] : form.sections,
           },
         })
-        setMsg(`کاربر «${form.username}» با ${(form.sections.length || 0).toLocaleString('fa-IR')} بخش دسترسی ساخته شد`)
+        setMsg(
+          form.role === 'manager'
+            ? `مدیر سامانه «${form.username}» با دسترسی کامل به همه بخش‌ها ساخته شد`
+            : `کاربر «${form.username}» با ${(form.sections.length || 0).toLocaleString('fa-IR')} بخش دسترسی ساخته شد`
+        )
       }
       cancelEdit()
       await load()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function downloadBackup() {
+    setBusy(true)
+    setError('')
+    try {
+      await fetchToDisk('/admin/backup', 'wparsa-backup.zip')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function doRestore() {
+    if (!restoreFile) {
+      setError('ابتدا فایل پشتیبان (ZIP) را انتخاب کنید')
+      return
+    }
+    if (!window.confirm('بازیابی، همه داده‌های فعلی (دیتابیس و ضمیمه‌ها) را با محتوای فایل پشتیبان جایگزین می‌کند. مطمئن هستید؟')) return
+    setBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      const fd = new FormData()
+      fd.append('file', restoreFile)
+      const res = await api('/admin/restore', { method: 'POST', formData: fd })
+      setMsg(
+        `بازیابی کامل شد — ${res.counts.requests.toLocaleString('fa-IR')} درخواست و ${res.counts.users.toLocaleString('fa-IR')} کاربر بازیابی شد. اگر ورود شما کار نکرد، دوباره وارد شوید.`
+      )
+      setRestoreFile(null)
+      await load()
+    } catch (e) {
+      setError(e.message)
     } finally {
       setBusy(false)
     }
@@ -170,21 +213,36 @@ export default function UserManagement({ user, onBack }) {
               className="ltr"
             />
           </div>
+          <div>
+            <label>نقش کاربر</label>
+            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              <option value="user">کاربر عادی — دسترسی با انتخاب بخش‌ها</option>
+              <option value="manager">مدیر سامانه — دسترسی کامل</option>
+            </select>
+          </div>
         </div>
 
-        <label>دسترسی به بخش‌ها (یک یا چند بخش)</label>
-        <div className="secgrid">
-          {SECTION_KEYS.map((k) => (
-            <label key={k} className="seccheck">
-              <input type="checkbox" checked={form.sections.includes(k)} onChange={() => toggleSection(k)} />
-              <span>{SECTION_LABELS[k]}</span>
-            </label>
-          ))}
-        </div>
+        {form.role === 'manager' ? (
+          <p className="muted small">
+            نقش «مدیر سامانه» به این حساب دسترسی کامل می‌دهد: همه بخش‌های چرخه کار + امتیازدهی کیفیت + گزارش تحلیل + پشتیبان‌گیری/بازیابی و مدیریت کاربران — نیازی به انتخاب بخش نیست.
+          </p>
+        ) : (
+          <>
+            <label>دسترسی به بخش‌ها (یک یا چند بخش)</label>
+            <div className="secgrid">
+              {SECTION_KEYS.map((k) => (
+                <label key={k} className="seccheck">
+                  <input type="checkbox" checked={form.sections.includes(k)} onChange={() => toggleSection(k)} />
+                  <span>{SECTION_LABELS[k]}</span>
+                </label>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="formactions">
           <button className="btn primary" disabled={busy}>
-            {editingId ? 'ذخیره تغییرات' : 'ساخت کاربر'}
+            {editingId ? 'ذخیره تغییرات' : form.role === 'manager' ? 'ساخت مدیر سامانه' : 'ساخت کاربر'}
           </button>
           {editingId && (
             <button type="button" className="btn ghost" onClick={cancelEdit} disabled={busy}>
@@ -193,6 +251,33 @@ export default function UserManagement({ user, onBack }) {
           )}
         </div>
       </form>
+
+      {/* پشتیبان‌گیری و بازیابی دیتابیس */}
+      <div className="card">
+        <h2>پشتیبان‌گیری و بازیابی دیتابیس</h2>
+        <p className="muted small">
+          نسخه پشتیبان یک فایل ZIP شامل دیتابیس کامل + همه فایل‌های ضمیمه است. برای بازیابی، فایل پشتیبان را انتخاب کنید — همه داده‌های فعلی با نسخه پشتیبان جایگزین می‌شود؛ پیش از بازیابی، پشتیبان خودکار وضعیت فعلی روی سرور در پوشه backups/ نگه داشته می‌شود.
+        </p>
+        <div className="btngroup">
+          <button className="btn primary" onClick={downloadBackup} disabled={busy}>
+            ⬇ دریافت نسخه پشتیبان
+          </button>
+          <input
+            type="file"
+            accept=".zip"
+            className="fileinput"
+            onChange={(e) => setRestoreFile(e.target.files[0] || null)}
+          />
+          <button className="btn danger" onClick={doRestore} disabled={busy || !restoreFile}>
+            ♻ بازیابی از این فایل
+          </button>
+        </div>
+        {restoreFile && (
+          <p className="muted small">
+            فایل انتخاب‌شده: <strong>{restoreFile.name}</strong> ({restoreFile.size.toLocaleString('fa-IR')} بایت)
+          </p>
+        )}
+      </div>
 
       {/* فهرست کاربران */}
       <div className="tablewrap">
@@ -243,10 +328,10 @@ export default function UserManagement({ user, onBack }) {
                     {u.is_active ? 'فعال' : 'غیرفعال'}
                   </span>
                 </td>
-                <td>{u.role === 'manager' ? 'منیجر' : 'کاربر'}</td>
+                <td>{u.id === user.id ? 'منیجر (حساب شما)' : u.role === 'manager' ? 'منیجر' : 'کاربر'}</td>
                 <td className="nowrap">
-                  {u.role === 'manager' ? (
-                    <span className="muted">— حساب سیستم —</span>
+                  {u.id === user.id ? (
+                    <span className="muted">— حساب شما —</span>
                   ) : (
                     <div className="rowbtns">
                       <button className="btn small" onClick={() => startEdit(u)}>
@@ -267,7 +352,9 @@ export default function UserManagement({ user, onBack }) {
         </table>
         {items === null && <div className="boot">در حال دریافت کاربران…</div>}
       </div>
-      <p className="muted usershint">نکته: کاربر غیرفعال نمی‌تواند وارد شود و توکن‌های فعلی او بی‌اعتبار می‌شوند. حساب منیجر قابل ویرایش/حذف نیست.</p>
+      <p className="muted usershint">
+        نکته‌ها: غیرفعال‌سازی کاربر هیچ داده‌ای حذف نمی‌کند — درخواست‌ها، اقدام‌ها، پیام‌ها و امتیازهای او با نام خودش حفظ می‌شوند؛ حذف فیزیکی فقط برای کاربران بدون هیچ داده ثبت‌شده ممکن است. کاربر غیرفعال نمی‌تواند وارد شود. همیشه حداقل یک مدیر فعال باید باقی بماند.
+      </p>
     </div>
   )
 }
