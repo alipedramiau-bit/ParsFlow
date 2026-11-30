@@ -221,3 +221,77 @@ def seed_demo_requests(db: Session) -> int:
          at=t1, from_status=Status.warehouse)
 
     return 8
+
+
+def seed_demo_messages(db: Session) -> int:
+    """پیام‌های نمونه در اولین اجرا — وقتی جدول پیام‌ها خالی است، گفت‌وگوی واقع‌نما بین کاربران نمونه
+    حول درخواست‌های نمونه ساخته می‌شود تا صفحه پیام‌ها و باج اعلان‌ها از ابتدا قابل آزمایش باشند."""
+    from .models import Message
+
+    users = {u.username: u for u in db.query(User).all()}
+    manager = users.get("manager")
+    requester = users.get("requester")
+    sales = users.get("sales")
+    warehouse = users.get("warehouse")
+    technical = users.get("technical")
+    finance = users.get("finance")
+    if not all([manager, requester, sales, warehouse, technical, finance]):
+        return 0
+
+    items = [
+        (
+            requester, manager, "هماهنگی جلسه بررسی پیشنهاد مخابرات استان",
+            "سلام، درخواست «نصب دکل مخابراتی سایت شمال» برای شرکت مخابرات استان ثبت و به فروش ارسال شد. "
+            "لطفاً برای بررسی نهایی و تعیین اولویت اجرا، جلسه‌ای در این هفته هماهنگ کنید.",
+            _ago(days=2), True, _ago(days=1, hours=18),
+        ),
+        (
+            manager, requester, "پاسخ: هماهنگی جلسه بررسی پیشنهاد مخابرات استان",
+            "سلام، وقت بخیر. جلسه بررسی پیشنهادها چهارشنبه ساعت ۱۰ صبح در اتاق جلسات برگزار می‌شود؛ "
+            "خلاصه فنی و برآورد اولیه فروش را هم همراه بیاورید.",
+            _ago(days=1, hours=18), True, _ago(days=1, hours=12),
+        ),
+        (
+            sales, finance, "درخواست برآورد هزینه سامانه دوربین مداربسته",
+            "سلام، مشتری «شرکت پخش فرآورده» منتظر پیش‌فاکتور سامانه دوربین مداربسته انبار مرکزی است. "
+            "لطفاً برآورد هزینه تجهیزات و نصب را برای من بفرستید تا به مشتری اعلام کنم.",
+            _ago(days=1), True, _ago(hours=20),
+        ),
+        (
+            finance, sales, "پاسخ: درخواست برآورد هزینه سامانه دوربین مداربسته",
+            "سلام، برآورد اولیه آماده شد: تجهیزات شامل ۱۶ دوربین، NVR و کابل‌کشی حدود ۸۵۰ میلیون ریال و "
+            "نصب و راه‌اندازی حدود ۱۵۰ میلیون ریال است. جزئیات کامل در فایل پیوست جلسه ارائه می‌شود.",
+            _ago(hours=20), False, None,
+        ),
+        (
+            warehouse, technical, "هماهنگی بازدید فنی UPS سالن کنترل پالایشگاه",
+            "سلام، برای درخواست «نصب و راه‌اندازی UPS سالن کنترل» پالایشگاه، تجهیزات از انبار خارج شد. "
+            "لطفاً زمان بازدید و آماده‌سازی سایت را با تیم فنی هماهنگ کنید.",
+            _ago(hours=8), False, None,
+        ),
+        (
+            technical, warehouse, "پاسخ: هماهنگی بازدید فنی UPS سالن کنترل پالایشگاه",
+            "سلام، تیم فنی فردا ساعت ۸ صبح در سایت حاضر می‌شود؛ لطفاً دسترسی ایمن سالن کنترل و "
+            "برق موقت مورد نیاز نصب را از قبل هماهنگ کنید.",
+            _ago(hours=3), False, None,
+        ),
+        (
+            requester, manager, "گزارش پیشرفت کابل‌کشی بانک شعبه مرکزی",
+            "سلام، کابل‌کشی شبکه ساختمان ۳ طبقه بانک شعبه مرکزی طبق برنامه جلو می‌رود؛ طبقه اول تکمیل شد "
+            "و تست نرم‌افزاری سوئیچ‌ها طبقه دوم در جریان است. در صورت نیاز به گزارش دقیق‌تر خبر دهید.",
+            _ago(hours=1), False, None,
+        ),
+    ]
+    for sender, recipient, subject, body, at, is_read, read_at in items:
+        db.add(
+            Message(
+                sender_id=sender.id,
+                recipient_id=recipient.id,
+                subject=subject,
+                body=body,
+                is_read=is_read,
+                read_at=read_at,
+                created_at=at,
+            )
+        )
+    return len(items)

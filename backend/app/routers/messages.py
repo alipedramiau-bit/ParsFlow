@@ -1,5 +1,6 @@
 """پیام‌رسانی داخلی وپارسا: باکس پیام هر کاربر — دریافت، ارسال با ضمیمه، خوانده‌شدن و دانلود امن فایل
-دسترسی: فقط فرستنده و گیرنده هر پیام؛ خوانده‌شدن با باز کردن جزئیات پیام توسط گیرنده ثبت می‌شود."""
+دسترسی: فرستنده و گیرنده هر پیام؛ منیجر همه پیام‌های سامانه را می‌بیند (نمای مدیریتی) —
+باز کردن پیام توسط گیرنده آن را خوانده‌شده ثبت می‌کند؛ باز کردن توسط منیجر وضعیت گیرنده را تغییر نمی‌دهد."""
 import uuid
 from pathlib import Path
 from typing import List
@@ -38,8 +39,8 @@ def _load_message(db: Session, message_id: int) -> Message:
 
 
 def _require_party(msg: Message, user: User) -> None:
-    """فقط فرستنده یا گیرنده پیام به آن دسترسی دارد — منیجر هم مستثنا نیست"""
-    if user.id not in (msg.sender_id, msg.recipient_id):
+    """فرستنده و گیرنده هر پیام به آن دسترسی دارند؛ منیجر همه پیام‌های سامانه را می‌بیند"""
+    if user.role != Role.manager and user.id not in (msg.sender_id, msg.recipient_id):
         raise HTTPException(status_code=403, detail="به این پیام دسترسی ندارید")
 
 
@@ -150,9 +151,23 @@ def download_message_attachment(
     return FileResponse(path, filename=att.original_name)
 
 
+@router.get("/all", response_model=list[MessageOut])
+def all_messages(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """همه پیام‌های سامانه با نام فرستنده و گیرنده — نمای مدیریتی، فقط منیجر"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="دیدن همه پیام‌ها فقط برای منیجر است")
+    return (
+        db.query(Message)
+        .options(selectinload(Message.sender), selectinload(Message.recipient), selectinload(Message.attachments))
+        .order_by(Message.id.desc())
+        .all()
+    )
+
+
 @router.get("/{message_id}", response_model=MessageOut)
 def message_detail(message_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """جزئیات پیام — باز کردن توسط گیرنده، پیام را خوانده‌شده ثبت می‌کند"""
+    """جزئیات پیام — باز کردن توسط گیرنده، پیام را خوانده‌شده ثبت می‌کند؛
+    منیجر می‌تواند هر پیام را ببیند بدون تغییر وضعیت خوانده‌شدن گیرنده"""
     msg = _load_message(db, message_id)
     _require_party(msg, user)
     if user.id == msg.recipient_id and not msg.is_read:

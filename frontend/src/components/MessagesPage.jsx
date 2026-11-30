@@ -33,6 +33,30 @@ function MessageRow({ m, outgoing, onOpen }) {
   )
 }
 
+/** ردیف پیام در نمای مدیریتی «همه پیام‌ها» — فرستنده و گیرنده با هم؛ فقط منیجر */
+function AllRow({ m, onOpen }) {
+  return (
+    <button className="msgrow" onClick={() => onOpen(m)}>
+      <div className="msgmeta">
+        {!m.is_read && <span className="unreaddot" title="خوانده‌نشده" />}
+        <strong>{m.sender ? m.sender.full_name : 'کاربر حذف‌شده'}</strong>
+        <span className="muted">→</span>
+        <strong>{m.recipient ? m.recipient.full_name : 'کاربر حذف‌شده'}</strong>
+        {m.recipient && m.recipient.role === 'manager' && <span className="sbadge all">منیجر</span>}
+        <span className="grow" />
+        <span>{fmtDate(m.created_at)}</span>
+      </div>
+      <div className="strong">{m.subject || '(بدون موضوع)'}</div>
+      <div className="muted msgsnippet">{m.body.length > 90 ? m.body.slice(0, 90) + '…' : m.body}</div>
+      {m.attachments.length > 0 && (
+        <div className="muted small">
+          📎 {m.attachments.length.toLocaleString('fa-IR')} فایل ضمیمه
+        </div>
+      )}
+    </button>
+  )
+}
+
 /** نمای کامل یک پیام + ضمیمه‌ها + دکمه پاسخ */
 function MessageDetail({ d, me, onBack, onReply }) {
   async function downloadAttachment(a) {
@@ -138,9 +162,11 @@ function Compose({ me, contacts, form, setForm, files, setFiles, busy, onSubmit,
 }
 
 export default function MessagesPage({ user, onRead }) {
+  const isManager = user && user.role === 'manager'
   const [tab, setTab] = useState('inbox')
   const [inbox, setInbox] = useState(null)
   const [sent, setSent] = useState(null)
+  const [allMsgs, setAllMsgs] = useState(null)
   const [contacts, setContacts] = useState(null)
   const [selected, setSelected] = useState(null)
   const [form, setForm] = useState(EMPTY_MSG)
@@ -151,10 +177,16 @@ export default function MessagesPage({ user, onRead }) {
 
   async function loadBoxes() {
     try {
-      const [inb, snt, cts] = await Promise.all([api('/messages/inbox'), api('/messages/sent'), api('/messages/contacts')])
+      const [inb, snt, cts, all] = await Promise.all([
+        api('/messages/inbox'),
+        api('/messages/sent'),
+        api('/messages/contacts'),
+        isManager ? api('/messages/all') : Promise.resolve(null),
+      ])
       setInbox(inb)
       setSent(snt)
       setContacts(cts)
+      if (isManager) setAllMsgs(all)
     } catch (e) {
       setError(e.message)
     }
@@ -184,6 +216,10 @@ export default function MessagesPage({ user, onRead }) {
   }
 
   function replyTo(d) {
+    if (!d.sender) {
+      setError('فرستنده این پیام حذف شده است و امکان پاسخ به او نیست.')
+      return
+    }
     setForm({
       recipient_id: String(d.sender.id),
       subject: d.subject.startsWith('پاسخ:') ? d.subject : `پاسخ: ${d.subject || 'پیام'}`,
@@ -221,6 +257,7 @@ export default function MessagesPage({ user, onRead }) {
   }
 
   const unreadCount = (inbox || []).filter((m) => !m.is_read).length
+  const rows = tab === 'inbox' ? inbox : tab === 'sent' ? sent : allMsgs
 
   return (
     <div>
@@ -249,6 +286,11 @@ export default function MessagesPage({ user, onRead }) {
             <button className={`msgtab ${tab === 'sent' ? 'active' : ''}`} onClick={() => switchTab('sent')}>
               ارسال‌شده{(sent || []).length ? ` (${sent.length.toLocaleString('fa-IR')})` : ''}
             </button>
+            {isManager && (
+              <button className={`msgtab ${tab === 'all' ? 'active' : ''}`} onClick={() => switchTab('all')}>
+                👁 همه پیام‌ها{(allMsgs || []).length ? ` (${allMsgs.length.toLocaleString('fa-IR')})` : ''}
+              </button>
+            )}
             <button className={`msgtab ${tab === 'compose' ? 'active' : ''}`} onClick={() => switchTab('compose')}>
               ✏️ پیام جدید
             </button>
@@ -268,13 +310,17 @@ export default function MessagesPage({ user, onRead }) {
             />
           ) : (
             <div className="msglist">
-              {(tab === 'inbox' ? inbox : sent) === null && <div className="boot">در حال دریافت پیام‌ها…</div>}
-              {(tab === 'inbox' ? inbox : sent || []).map((m) => (
-                <MessageRow key={m.id} m={m} outgoing={tab === 'sent'} onOpen={(x) => openMessage(x, tab === 'inbox' && !m.is_read)} />
-              ))}
-              {(tab === 'inbox' ? inbox : sent || []).length === 0 && (
+              {rows === null && <div className="boot">در حال دریافت پیام‌ها…</div>}
+              {(rows || []).map((m) =>
+                tab === 'all' ? (
+                  <AllRow key={m.id} m={m} onOpen={(x) => openMessage(x, false)} />
+                ) : (
+                  <MessageRow key={m.id} m={m} outgoing={tab === 'sent'} onOpen={(x) => openMessage(x, tab === 'inbox' && !m.is_read)} />
+                ),
+              )}
+              {(rows || []).length === 0 && (
                 <p className="muted card">
-                  {tab === 'inbox' ? 'پیامی دریافت نشده است.' : 'پیامی ارسال نکرده‌اید.'}
+                  {tab === 'inbox' ? 'پیامی دریافت نشده است.' : tab === 'sent' ? 'پیامی ارسال نکرده‌اید.' : 'پیامی در سامانه ثبت نشده است.'}
                 </p>
               )}
             </div>

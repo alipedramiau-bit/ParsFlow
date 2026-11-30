@@ -103,9 +103,10 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `GET /api/messages/unread-count` | همه | تعداد پیام‌های خوانده‌نشده (باج منو) |
 | `GET /api/messages/inbox` | همه | صندوق دریافت کاربر جاری |
 | `GET /api/messages/sent` | همه | صندوق ارسال کاربر جاری |
+| `GET /api/messages/all` | منیجر | همه پیام‌های سامانه با نام فرستنده و گیرنده — نمای مدیریتی |
 | `POST /api/messages` | همه | ارسال پیام به یک کاربر (multipart با فایل‌های ضمیمه) |
-| `GET /api/messages/{id}` | فرستنده یا گیرنده | جزئیات پیام — باز کردن توسط گیرنده آن را خوانده‌شده ثبت می‌کند |
-| `GET /api/messages/attachments/{id}/download` | فرستنده یا گیرنده | دانلود فایل ضمیمه پیام |
+| `GET /api/messages/{id}` | فرستنده، گیرنده یا منیجر | جزئیات پیام — باز کردن توسط گیرنده آن را خوانده‌شده ثبت می‌کند؛ باز کردن توسط منیجر وضعیت گیرنده را تغییر نمی‌دهد |
+| `GET /api/messages/attachments/{id}/download` | فرستنده، گیرنده یا منیجر | دانلود فایل ضمیمه پیام |
 
 جزئیات گذارها و قواعد وضعیت‌ها در `docs/WORKFLOW.md` است.
 

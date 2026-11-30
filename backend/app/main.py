@@ -11,8 +11,8 @@ from sqlalchemy.schema import CreateColumn
 from . import config
 from .auth import hash_password
 from .database import Base, SessionLocal, engine
-from .demo_data import seed_demo_requests
-from .models import Role, Section, User, WorkRequest
+from .demo_data import seed_demo_messages, seed_demo_requests
+from .models import Message, Role, Section, User, WorkRequest
 from .routers import admin, attachments, auth_router, messages, reports, requests, users
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
@@ -123,6 +123,10 @@ async def lifespan(app: FastAPI):
             count = seed_demo_requests(db)
             db.commit()
             print(f"{count} درخواست نمونه ساخته شد — یک رکورد برای هر مرحله چرخه کار")
+        if db.query(Message).count() == 0:
+            count = seed_demo_messages(db)
+            db.commit()
+            print(f"{count} پیام نمونه ساخته شد — گفت‌وگوی نمونه بین کاربران برای شروع")
     finally:
         db.close()
     yield
