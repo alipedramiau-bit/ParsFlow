@@ -22,6 +22,7 @@ from ..schemas import (
     SalesIn,
     ScoreCreate,
     ScoreOut,
+    StageStateSet,
     SubmitIn,
     TechnicalIn,
     WarehouseIn,
@@ -30,6 +31,13 @@ from ..schemas import (
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 
 MAX_FILE_SIZE = 20 * 1024 * 1024  # ۲۰ مگابایت
+
+# برچسب وضعیت‌های کاری مرحله جاری — توسط کاربران همان بخش ثبت می‌شود
+STAGE_STATE_LABELS = {
+    "in_progress": "کار در حال انجام",
+    "under_review": "کار در حالت بررسی",
+    "stopped": "کار متوقف است",
+}
 
 # هر بخش عملیاتی روی درخواست‌های با کدام وضعیت اقدام می‌کند
 # (بخش initial درخواست‌های خودش را می‌بیند و بخش final روی وضعیت final_approval اقدام می‌کند)
@@ -408,3 +416,29 @@ def rate_stage(rid: int, body: ScoreCreate, user: User = Depends(get_current_use
     db.commit()
     db.refresh(target)
     return target
+
+
+# ---------- وضعیت کاری مرحله جاری (کاربران همان بخش) ----------
+
+
+@router.post("/{rid}/stage-state", response_model=RequestOut)
+def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ثبت شرایط کاری مرحله جاری توسط کاربران همان بخش (یا منیجر):
+    در حال انجام / در حالت بررسی / متوقف + یک توضیح دلخواه برای دلیل — ثبت در تاریخچه هم انجام می‌شود"""
+    req = _get_request(db, rid)
+    current_section = {st: sec for sec, st in CYCLE_TARGETS.items()}.get(req.status)
+    if current_section is None:
+        raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده وضعیت مرحله ثبت نمی‌شود")
+    if user.role != Role.manager and current_section not in (user.sections or []):
+        raise HTTPException(status_code=403, detail="ثبت وضعیت مرحله فقط توسط کاربران همان بخش امکان‌پذیر است")
+    req.stage_state = body.state
+    req.stage_state_note = body.note.strip()
+    req.stage_state_at = utcnow()
+    req.stage_state_by_id = user.id
+    note = STAGE_STATE_LABELS[body.state]
+    if body.note.strip():
+        note += f" — {body.note.strip()}"
+    db.add(StageLog(request_id=req.id, action="stage_state", to_status=req.status, actor_id=user.id, note=note))
+    db.commit()
+    db.refresh(req)
+    return req

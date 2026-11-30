@@ -91,6 +91,7 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `POST /api/requests/{id}/final` | بخش `final` | تائید نهایی (اتمام چرخه)، بازگشت به مرحله قبل با `to_stage`، یا رد |
 | `GET /api/requests/{id}/scores` | فقط منیجر | امتیازهای کیفیت ثبت‌شده برای مراحل این درخواست |
 | `POST /api/requests/{id}/scores` | فقط منیجر | ثبت یا به‌روزرسانی امتیاز کیفیت یک مرحله (۰ تا ۱۰۰ + توضیح) |
+| `POST /api/requests/{id}/stage-state` | بخشِ مرحله فعلی یا منیجر | ثبت وضعیت کاری مرحله جاری: `in_progress` (در حال انجام) / `under_review` (در حالت بررسی) / `stopped` (متوقف) + یک توضیح دلیل — در تاریخچه درخواست هم ثبت می‌شود؛ روی درخواست‌های تکمیل/ردشده ۴۰۰ |
 | `GET /api/attachments/{id}/download` | مجاز | دانلود فایل ضمیمه |
 | `GET /api/reports/summary` | همه | خلاصه آماری چرخه کار در دامنه دسترسی کاربر |
 | `GET /api/reports/requests.csv` | همه | خروجی CSV درخواست‌های قابل مشاهده (فایل با BOM فارسی) |

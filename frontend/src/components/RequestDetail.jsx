@@ -35,6 +35,14 @@ const STAGE_ACTOR = {
   final_approval: 'کارشناس تائید نهایی',
 }
 
+// وضعیت‌های کاری مرحله جاری — کاربران همان بخش (یا منیجر) ثبت می‌کنند
+const STAGE_STATES = [
+  { key: 'in_progress', label: 'کار در حال انجام', cls: 'ss-progress' },
+  { key: 'under_review', label: 'کار در حالت بررسی', cls: 'ss-review' },
+  { key: 'stopped', label: 'کار متوقف است', cls: 'ss-stopped' },
+]
+const STATE_META = Object.fromEntries(STAGE_STATES.map((s) => [s.key, s]))
+
 // کلیدهای شش بخش چرخه کار — برای دراپ‌داون «انتقال به مرحله» (مقصد انتخابی کاربر)
 const CYCLE_SECTIONS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
 const STATUS_SECTION = {
@@ -56,6 +64,10 @@ export default function RequestDetail({ user, id, onBack }) {
   const [scores, setScores] = useState([])
   const [scoreDrafts, setScoreDrafts] = useState({})
   const [scoreBusy, setScoreBusy] = useState(false)
+
+  // وضعیت کاری مرحله جاری — پیش‌نویس {state, note} هنگام ویرایش
+  const [ssDraft, setSsDraft] = useState(null)
+  const [ssBusy, setSsBusy] = useState(false)
 
   // فیلدهای اقدام‌ها
   const [note, setNote] = useState('')
@@ -97,6 +109,8 @@ export default function RequestDetail({ user, id, onBack }) {
   const canUpload = (isManager || isOwner) && !['completed', 'rejected'].includes(req.status)
   const active = !['completed', 'rejected'].includes(req.status)
   const lastReject = [...req.logs].reverse().find((l) => l.action === 'reject')
+  // ثبت وضعیت کاری مرحله: کاربرِ همان بخشِ فعال (یا منیجر) — روی درخواست‌های تکمیل/ردشده غیرفعال است
+  const canSetStageState = active && (isManager || (user.sections || []).includes(STATUS_SECTION[req.status]))
 
   // مرحله‌های امتیازپذیر: هر بخشی که در تاریخچه این درخواست کار شده (به ترتیب چرخه) — فقط منیجر امتیاز می‌دهد
   const touchedSections = [...new Set(req.logs.flatMap((l) => [STATUS_SECTION[l.from_status], STATUS_SECTION[l.to_status]].filter(Boolean)))]
@@ -173,6 +187,23 @@ export default function RequestDetail({ user, id, onBack }) {
       setError(e.message)
     } finally {
       setScoreBusy(false)
+    }
+  }
+
+  // ثبت وضعیت کاری مرحله جاری (در حال انجام / در حالت بررسی / متوقف) + یک توضیح
+  async function saveStageState() {
+    setSsBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      const updated = await api(`/requests/${id}/stage-state`, { method: 'POST', body: { state: ssDraft.state, note: ssDraft.note || '' } })
+      setReq(updated)
+      setSsDraft(null)
+      setMsg('وضعیت این مرحله با موفقیت ثبت شد')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setSsBusy(false)
     }
   }
 
@@ -356,6 +387,58 @@ export default function RequestDetail({ user, id, onBack }) {
           </div>
         )}
       </div>
+
+      {/* وضعیت کاری مرحله جاری — ثبت توسط کاربران همان بخش یا منیجر */}
+      {(req.stage_state || canSetStageState) && (
+        <div className="card">
+          <h2>وضعیت کار این مرحله</h2>
+          <div className="staterow">
+            {req.stage_state ? (
+              <>
+                <span className={`sschip ${STATE_META[req.stage_state]?.cls || ''}`}>{STATE_META[req.stage_state]?.label || req.stage_state}</span>
+                {req.stage_state_note && <span className="statenote">«{req.stage_state_note}»</span>}
+                <span className="muted small">
+                  {req.stage_state_by ? `ثبت‌کننده: ${req.stage_state_by.full_name}` : ''}
+                  {req.stage_state_at ? `${req.stage_state_by ? ' — ' : ''}${fmtDate(req.stage_state_at)}` : ''}
+                </span>
+              </>
+            ) : (
+              <span className="muted">برای این مرحله هنوز وضعیتی ثبت نشده است (پیش‌فرض: کار در حال انجام).</span>
+            )}
+          </div>
+          {canSetStageState &&
+            (ssDraft ? (
+              <div className="stateform">
+                <div className="ssoptions">
+                  {STAGE_STATES.map((s) => (
+                    <button key={s.key} type="button" className={`sschip opt ${ssDraft.state === s.key ? s.cls + ' sel' : ''}`} onClick={() => setSsDraft({ ...ssDraft, state: s.key })}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  placeholder="دلیل / توضیح وضعیت (اختیاری)…"
+                  value={ssDraft.note}
+                  onChange={(e) => setSsDraft({ ...ssDraft, note: e.target.value })}
+                />
+                <div className="formactions">
+                  <button className="btn primary" disabled={ssBusy || !ssDraft.state} onClick={saveStageState}>
+                    ثبت وضعیت
+                  </button>
+                  <button className="btn ghost" disabled={ssBusy} onClick={() => setSsDraft(null)}>
+                    انصراف
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button className="btn small" onClick={() => setSsDraft({ state: req.stage_state || 'in_progress', note: req.stage_state_note || '' })}>
+                ثبت / ویرایش وضعیت این مرحله
+              </button>
+            ))}
+        </div>
+      )}
 
       {/* امتیاز کیفیت مراحل — فقط منیجر، از ۱۰۰ */}
       {isManager && (

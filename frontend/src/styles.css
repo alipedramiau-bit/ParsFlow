@@ -1507,3 +1507,59 @@ table.grid tbody tr:hover {
   font-size: 0.75rem;
   font-weight: 700;
 }
+
+/* ---------- وضعیت کاری مرحله جاری (در حال انجام / بررسی / متوقف) ---------- */
+.staterow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.statenote {
+  color: var(--muted, #64748b);
+  font-size: 0.9rem;
+}
+.sschip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+  background: #e2e8f0;
+  color: #334155;
+}
+.sschip.ss-progress {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.sschip.ss-review {
+  background: #fef3c7;
+  color: #b45309;
+}
+.sschip.ss-stopped {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.ssoptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+button.sschip.opt {
+  cursor: pointer;
+  opacity: 0.55;
+  border: 1px dashed #94a3b8;
+  background: transparent;
+}
+button.sschip.opt.sel {
+  opacity: 1;
+  border-style: solid;
+}
+.stateform textarea {
+  width: 100%;
+  margin-bottom: 8px;
+}

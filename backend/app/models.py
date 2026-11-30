@@ -93,7 +93,14 @@ class WorkRequest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
+    # وضعیت کاری مرحله جاری — توسط کاربران همان بخش (یا منیجر) به‌روزرسانی می‌شود
+    stage_state: Mapped[str | None] = mapped_column(String(20), nullable=True)  # in_progress / under_review / stopped
+    stage_state_note: Mapped[str | None] = mapped_column(Text, nullable=True)   # یک توضیح برای دلیل وضعیت
+    stage_state_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    stage_state_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
     creator: Mapped["User"] = relationship(foreign_keys=[created_by])
+    stage_state_by: Mapped["User"] = relationship(foreign_keys=[stage_state_by_id])
     attachments: Mapped[list["Attachment"]] = relationship(
         back_populates="request", cascade="all, delete-orphan"
     )

@@ -1,6 +1,6 @@
 """اسکیماهای ورودی/خروجی API (Pydantic v2)"""
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -98,6 +98,21 @@ class RequestOut(RequestBrief):
     final_note: Optional[str] = None
     attachments: list[AttachmentOut] = []
     logs: list[LogOut] = []
+    # وضعیت کاری مرحله جاری (در حال انجام / در حالت بررسی / متوقف) + توضیح آن — تا پیش از اولین ثبت خالی است
+    stage_state: Optional[str] = None
+    stage_state_note: Optional[str] = None
+    stage_state_at: Optional[datetime] = None
+    stage_state_by: Optional[UserOut] = None
+
+
+# ---------- وضعیت کاری مرحله جاری (توسط کاربران همان بخش) ----------
+
+
+class StageStateSet(BaseModel):
+    """ثبت شرایط کاری مرحله جاری: در حال انجام / در حالت بررسی / متوقف + یک توضیح دلیل"""
+
+    state: Literal["in_progress", "under_review", "stopped"]
+    note: str = Field("", max_length=1000)
 
 
 # ---------- ورودی اقدامات هر بخش ----------
