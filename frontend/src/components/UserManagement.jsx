@@ -3,7 +3,7 @@ import { api } from '../api'
 import { SECTION_LABELS, SECTION_SHORT, fmtDate } from '../labels'
 
 const SECTION_KEYS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
-const EMPTY_FORM = { username: '', full_name: '', password: '', sections: [] }
+const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', sections: [] }
 
 export default function UserManagement({ user, onBack }) {
   const [items, setItems] = useState(null)
@@ -34,7 +34,7 @@ export default function UserManagement({ user, onBack }) {
 
   function startEdit(u) {
     setEditingId(u.id)
-    setForm({ username: u.username, full_name: u.full_name, password: '', sections: [...(u.sections || [])] })
+    setForm({ username: u.username, full_name: u.full_name, password: '', phone: u.phone || '', email: u.email || '', sections: [...(u.sections || [])] })
     setError('')
     setMsg('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -53,14 +53,21 @@ export default function UserManagement({ user, onBack }) {
     setMsg('')
     try {
       if (editingId) {
-        const body = { full_name: form.full_name, sections: form.sections }
+        const body = { full_name: form.full_name, sections: form.sections, phone: form.phone, email: form.email }
         if (form.password) body.password = form.password
         await api(`/users/${editingId}`, { method: 'PUT', body })
         setMsg(`کاربر «${form.username}» به‌روزرسانی شد`)
       } else {
         await api('/users', {
           method: 'POST',
-          body: { username: form.username.trim(), password: form.password, full_name: form.full_name, sections: form.sections },
+          body: {
+            username: form.username.trim(),
+            password: form.password,
+            full_name: form.full_name,
+            phone: form.phone,
+            email: form.email,
+            sections: form.sections,
+          },
         })
         setMsg(`کاربر «${form.username}» با ${(form.sections.length || 0).toLocaleString('fa-IR')} بخش دسترسی ساخته شد`)
       }
@@ -144,6 +151,25 @@ export default function UserManagement({ user, onBack }) {
               className="ltr"
             />
           </div>
+          <div>
+            <label>شماره موبایل</label>
+            <input
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="مثال: 09121234567"
+              className="ltr"
+            />
+          </div>
+          <div>
+            <label>ایمیل</label>
+            <input
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="مثال: user@company.ir"
+              className="ltr"
+            />
+          </div>
         </div>
 
         <label>دسترسی به بخش‌ها (یک یا چند بخش)</label>
@@ -176,6 +202,7 @@ export default function UserManagement({ user, onBack }) {
               <th>#</th>
               <th>نام کاربری</th>
               <th>نام کامل</th>
+              <th>تماس</th>
               <th>بخش‌های مجاز</th>
               <th>وضعیت حساب</th>
               <th>نقش</th>
@@ -188,6 +215,16 @@ export default function UserManagement({ user, onBack }) {
                 <td>{u.id.toLocaleString('fa-IR')}</td>
                 <td className="strong ltr">{u.username}</td>
                 <td>{u.full_name}</td>
+                <td className="small ltr nowrap">
+                  {u.phone || u.email ? (
+                    <div>
+                      {u.phone && <div>{u.phone}</div>}
+                      {u.email && <div className="muted">{u.email}</div>}
+                    </div>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </td>
                 <td>
                   {u.role === 'manager' ? (
                     <span className="sbadge all">همه بخش‌ها + مدیریت کاربران</span>

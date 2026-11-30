@@ -7,11 +7,13 @@ import RequestForm from './components/RequestForm'
 import RequestDetail from './components/RequestDetail'
 import UserManagement from './components/UserManagement'
 import ReportsPage from './components/ReportsPage'
+import MessagesPage from './components/MessagesPage'
 
 export default function App() {
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(true)
   const [view, setView] = useState({ name: 'dashboard' })
+  const [unread, setUnread] = useState(0)
 
   useEffect(() => {
     if (!getToken()) {
@@ -23,6 +25,19 @@ export default function App() {
       .catch(() => clearToken())
       .finally(() => setBooting(false))
   }, [])
+
+  // باج پیام‌های خوانده‌نشده — با هر تغییر نما و هر ۳۰ ثانیه تازه می‌شود
+  useEffect(() => {
+    if (!user) return
+    let stop = false
+    const tick = () => api('/messages/unread-count').then((d) => !stop && setUnread(d.count)).catch(() => {})
+    tick()
+    const iv = setInterval(tick, 30000)
+    return () => {
+      stop = true
+      clearInterval(iv)
+    }
+  }, [user, view])
 
   if (booting) return <div className="boot">در حال بارگذاری…</div>
 
@@ -61,6 +76,8 @@ export default function App() {
     page = <UserManagement user={user} onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'reports')
     page = <ReportsPage user={user} onOpen={(id) => setView({ name: 'detail', id })} />
+  else if (view.name === 'messages')
+    page = <MessagesPage user={user} onRead={() => setUnread((n) => Math.max(0, n - 1))} />
   else page = <Dashboard user={user} onOpen={(id) => setView({ name: 'detail', id })} onNew={() => setView({ name: 'new' })} />
 
   return (
@@ -79,6 +96,9 @@ export default function App() {
           </button>
           <button className={view.name === 'reports' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'reports' })}>
             گزارشات
+          </button>
+          <button className={view.name === 'messages' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'messages' })}>
+            پیام‌ها{unread > 0 && <span className="navbadge">{unread.toLocaleString('fa-IR')}</span>}
           </button>
           {isManager && (
             <button className={view.name === 'users' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'users' })}>

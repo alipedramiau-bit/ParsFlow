@@ -64,6 +64,8 @@ class User(Base):
     role: Mapped[Role] = mapped_column(SAEnum(Role), default=Role.user)
     is_active: Mapped[bool] = mapped_column(default=True)
     sections: Mapped[list[str]] = mapped_column(JSON, default=list)  # بخش‌های مجاز کاربر
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)   # شماره موبایل
+    email: Mapped[str | None] = mapped_column(String(120), nullable=True)  # ایمیل
 
     def has_section(self, *sections: Section) -> bool:
         """آیا کاربر به حداقل یکی از بخش‌های داده‌شده دسترسی دارد؟"""
@@ -129,3 +131,40 @@ class StageLog(Base):
 
     request: Mapped["WorkRequest"] = relationship(back_populates="logs")
     actor: Mapped["User"] = relationship(foreign_keys=[actor_id])
+
+
+class Message(Base):
+    """پیام داخلی بین کاربران — باکس پیام هر کاربر (دریافتی‌ها و ارسالی‌ها)"""
+
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    subject: Mapped[str] = mapped_column(String(150), default="")
+    body: Mapped[str] = mapped_column(Text)
+    is_read: Mapped[bool] = mapped_column(default=False)  # فقط برای گیرنده معنا دارد
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    sender: Mapped["User"] = relationship(foreign_keys=[sender_id])
+    recipient: Mapped["User"] = relationship(foreign_keys=[recipient_id])
+    attachments: Mapped[list["MessageAttachment"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan"
+    )
+
+
+class MessageAttachment(Base):
+    """فایل ضمیمه پیام — جدا از ضمیمه درخواست‌ها؛ دسترسی فقط فرستنده و گیرنده پیام"""
+
+    __tablename__ = "message_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_name: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    message: Mapped["Message"] = relationship(back_populates="attachments")

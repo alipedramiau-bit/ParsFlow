@@ -60,6 +60,8 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 | `backend/app/routers/requests.py` | ثبت درخواست، ضمیمه‌ها و **همه گذارهای چرخه کار** (نگاه به `docs/WORKFLOW.md`) |
 | `backend/app/routers/attachments.py` | دانلود امن ضمیمه با چک دسترسی |
 | `backend/app/routers/reports.py` | گزارشات: خلاصه آماری چرخه کار و خروجی CSV — با همان دامنه دسترسی فهرست درخواست‌ها |
+| `backend/app/routers/messages.py` | پیام‌رسانی داخلی: صندوق دریافت/ارسال، ارسال با ضمیمه در `uploads/message_{id}/`، خوانده‌شدن با باز کردن پیام — دسترسی فقط فرستنده و گیرنده |
+| `frontend/src/components/MessagesPage.jsx` | صفحه پیام‌ها: دریافت‌شده/ارسال‌شده/پیام جدید + پاسخ سریع |
 | `frontend/src/labels.js` | **تمام** برچسب‌های فارسی وضعیت/بخش/اولویت + `hasSection` |
 | `frontend/src/api.js` | کلاینت fetch با هدر Authorization و دانلود فایل |
 | `frontend/src/components/` | LoginPage، Dashboard، RequestForm، RequestDetail، UserManagement |

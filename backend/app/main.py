@@ -4,14 +4,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from . import config
 from .auth import hash_password
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_requests
 from .models import Role, Section, User, WorkRequest
-from .routers import attachments, auth_router, reports, requests, users
+from .routers import attachments, auth_router, messages, reports, requests, users
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
 # دسترسی هر کاربر با فهرست بخش‌ها تعیین می‌شود؛ منیجر کاربران و دسترسی‌ها را مدیریت می‌کند
@@ -46,6 +46,22 @@ def _ensure_schema_is_current() -> None:
             )
 
 
+def _migrate_additive() -> None:
+    """مهاجرت افزودنی برای دیتابیس‌های موجود (نسخه ۱٫۴): افزودن ستون‌های phone/email به users
+    جدول‌های جدید (messages، message_attachments) توسط create_all ساخته می‌شوند؛ ستون جدید روی جدول موجود نه."""
+    insp = inspect(engine)
+    if insp.has_table("users"):
+        cols = {c["name"] for c in insp.get_columns("users")}
+        if cols:
+            with engine.begin() as conn:
+                if "phone" not in cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
+                    print("ستون phone به جدول users اضافه شد (مهاجرت ۱٫۴)")
+                if "email" not in cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(120)"))
+                    print("ستون email به جدول users اضافه شد (مهاجرت ۱٫۴)")
+
+
 # چک اسکیما در زمان import — پیش از شروع uvicorn تا پیام خطا بدون traceback نمایش داده شود
 _ensure_schema_is_current()
 
@@ -53,6 +69,7 @@ _ensure_schema_is_current()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _migrate_additive()
     db = SessionLocal()
     try:
         if db.query(User).count() == 0:
@@ -79,7 +96,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
-    version="1.3.0",
+    version="1.4.0",
     lifespan=lifespan,
 )
 
@@ -96,6 +113,7 @@ app.include_router(users.router)
 app.include_router(requests.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)
+app.include_router(messages.router)
 
 
 @app.get("/api/health")

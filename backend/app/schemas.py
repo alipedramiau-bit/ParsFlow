@@ -16,6 +16,8 @@ class UserOut(BaseModel):
     role: Role
     is_active: bool
     sections: list[Section] = []
+    phone: Optional[str] = None
+    email: Optional[str] = None
 
 
 class UserCreate(BaseModel):
@@ -25,6 +27,8 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=2, max_length=120)
     sections: list[Section] = []
+    phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
+    email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
 
 
 class UserUpdate(BaseModel):
@@ -32,6 +36,8 @@ class UserUpdate(BaseModel):
     password: Optional[str] = Field(None, min_length=6, max_length=128)
     sections: Optional[list[Section]] = None
     is_active: Optional[bool] = None
+    phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
+    email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
 
 
 class TokenOut(BaseModel):
@@ -140,3 +146,33 @@ class FinalIn(BaseModel):
 class RejectIn(BaseModel):
     """رد درخواست توسط کارشناس ثبت (انصراف از درخواست اولیه)"""
     note: str = Field(..., min_length=1, max_length=2000)
+
+
+# ---------- پیام‌رسانی داخلی ----------
+
+
+class MessageAttachmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    original_name: str
+    size: int
+    created_at: datetime
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject: str
+    body: str
+    is_read: bool
+    read_at: Optional[datetime] = None
+    created_at: datetime
+    sender: UserOut
+    recipient: UserOut
+    attachments: list[MessageAttachmentOut] = []
+
+
+class UnreadOut(BaseModel):
+    count: int

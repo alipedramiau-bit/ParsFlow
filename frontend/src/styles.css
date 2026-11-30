@@ -1271,3 +1271,122 @@ table.grid tbody tr:hover {
     font-size: 0.8rem;
   }
 }
+
+/* ---------- پیام‌ها ---------- */
+.navbadge {
+  background: #dc2626;
+  color: #fff;
+  border-radius: 99px;
+  font-size: 0.7rem;
+  padding: 1px 7px;
+  margin-inline-start: 4px;
+}
+
+.msgtabs {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+
+.msgtab {
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 8px 16px;
+  border-radius: 99px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+
+.msgtab.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.msglist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.msgrow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: right;
+  font-family: inherit;
+  font-size: 0.9rem;
+  width: 100%;
+}
+
+.msgrow:hover {
+  border-color: var(--primary);
+}
+
+.msgrow.unread {
+  border-inline-start: 4px solid var(--primary);
+  background: #f5f8ff;
+}
+
+.msgmeta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.msgmeta .grow {
+  flex: 1;
+}
+
+.unreaddot {
+  width: 9px;
+  height: 9px;
+  background: #dc2626;
+  border-radius: 99px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.msgsnippet {
+  font-size: 0.85rem;
+}
+
+.msgsubject {
+  margin: 8px 0;
+}
+
+.msgbody {
+  white-space: pre-wrap;
+  line-height: 1.9;
+}
+
+.attachbox {
+  margin-top: 14px;
+}
+
+.attachbox label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.attachrow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.grow {
+  flex: 1;
+}

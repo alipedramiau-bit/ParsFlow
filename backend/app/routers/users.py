@@ -35,6 +35,8 @@ def create_user(body: UserCreate, user: User = Depends(require_sections()), db: 
         role=Role.user,
         is_active=True,
         sections=[s.value for s in body.sections],
+        phone=body.phone or None,
+        email=body.email or None,
     )
     db.add(target)
     db.commit()
@@ -49,12 +51,16 @@ def update_user(
     user: User = Depends(require_sections()),
     db: Session = Depends(get_db),
 ):
-    """ویرایش نام، رمز، بخش‌های مجاز و فعال/غیرفعال کردن کاربر — فقط منیجر"""
+    """ویرایش نام، رمز، شماره موبایل/ایمیل، بخش‌های مجاز و فعال/غیرفعال کردن کاربر — فقط منیجر"""
     target = _get_user(db, uid)
     if target.role == Role.manager and body.is_active is False:
         raise HTTPException(status_code=400, detail="حساب منیجر قابل غیرفعال‌سازی نیست")
     if body.full_name is not None:
         target.full_name = body.full_name.strip()
+    if body.phone is not None:
+        target.phone = body.phone.strip() or None
+    if body.email is not None:
+        target.email = body.email.strip() or None
     if body.password is not None:
         target.password_hash = hash_password(body.password)
     if body.sections is not None:
