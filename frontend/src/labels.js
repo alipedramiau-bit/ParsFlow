@@ -103,3 +103,27 @@ export function fmtSize(bytes) {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).toLocaleString('fa-IR') + ' کیلوبایت'
   return (bytes / (1024 * 1024)).toFixed(1).toLocaleString('fa-IR') + ' مگابایت'
 }
+
+/** نگاشت وضعیت درخواست به بخش چرخه کار — برای یافتن مرحله‌های امتیازپذیر از تاریخچه */
+export const STATUS_TO_SECTION = {
+  initial: 'initial',
+  sales: 'sales',
+  warehouse: 'warehouse',
+  technical: 'technical',
+  finance: 'finance',
+  final_approval: 'final',
+}
+
+/** بازه‌های تحلیل امتیاز کیفیت (از ۱۰۰) — از بالا به پایین بررسی می‌شوند */
+export const SCORE_BANDS = [
+  { key: 'excellent', label: 'عالی (۹۰ تا ۱۰۰)', min: 90, color: '#16a34a' },
+  { key: 'good', label: 'خوب (۷۵ تا ۸۹)', min: 75, color: '#2563eb' },
+  { key: 'medium', label: 'متوسط (۶۰ تا ۷۴)', min: 60, color: '#d97706' },
+  { key: 'weak', label: 'ضعیف (کمتر از ۶۰)', min: 0, color: '#dc2626' },
+]
+
+/** رنگ بازه یک امتیاز */
+export function scoreBandColor(score) {
+  const band = SCORE_BANDS.find((b) => score >= b.min)
+  return band ? band.color : '#dc2626'
+}

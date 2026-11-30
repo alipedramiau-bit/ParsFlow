@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, Section, StageLog, Status, User, WorkRequest
+from ..models import Attachment, Priority, Role, Section, StageLog, StageScore, Status, User, WorkRequest, utcnow
 from ..schemas import (
     AttachmentOut,
     FinanceIn,
@@ -20,6 +20,8 @@ from ..schemas import (
     RequestBrief,
     RequestOut,
     SalesIn,
+    ScoreCreate,
+    ScoreOut,
     SubmitIn,
     TechnicalIn,
     WarehouseIn,
@@ -356,3 +358,53 @@ def final_action(rid: int, body: FinalIn, user: User = Depends(require_sections(
     db.commit()
     db.refresh(req)
     return req
+
+
+# ---------- امتیاز کیفیت مراحل (فقط منیجر — از ۱۰۰) ----------
+
+
+def _require_manager(user: User) -> None:
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="امتیازدهی کیفیت فقط توسط منیجر امکان‌پذیر است")
+
+
+def _scoreable_stages(req: WorkRequest) -> set[Section]:
+    """مرحله‌هایی که در این درخواست روی آن‌ها کار شده — از تاریخچه جابه‌جایی‌ها (مبدأ و مقصد هر مرحله)."""
+    status_to_section = {st: sec for sec, st in CYCLE_TARGETS.items()}
+    stages = set()
+    for lg in req.logs:
+        for st in (lg.from_status, lg.to_status):
+            if st in status_to_section:
+                stages.add(status_to_section[st])
+    return stages
+
+
+@router.get("/{rid}/scores", response_model=list[ScoreOut])
+def list_scores(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """امتیازهای کیفیت ثبت‌شده برای مراحل این درخواست — فقط منیجر"""
+    _require_manager(user)
+    req = _get_request(db, rid)
+    return db.query(StageScore).filter(StageScore.request_id == req.id).order_by(StageScore.id).all()
+
+
+@router.post("/{rid}/scores", response_model=ScoreOut, status_code=201)
+def rate_stage(rid: int, body: ScoreCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ثبت یا به‌روزرسانی امتیاز کیفیت یک مرحله (۰ تا ۱۰۰) — فقط منیجر؛
+    مرحله باید در تاریخچه درخواست کار شده باشد و امتیاز قبلی همان مرحله جایگزین می‌شود"""
+    _require_manager(user)
+    req = _get_request(db, rid)
+    if body.stage not in _scoreable_stages(req):
+        raise HTTPException(status_code=400, detail="این مرحله هنوز در این درخواست کار نشده است")
+    existing = db.query(StageScore).filter(StageScore.request_id == req.id, StageScore.stage == body.stage).first()
+    if existing:
+        existing.score = body.score
+        existing.note = body.note.strip()
+        existing.rated_by = user.id
+        existing.updated_at = utcnow()
+        target = existing
+    else:
+        target = StageScore(request_id=req.id, stage=body.stage, score=body.score, note=body.note.strip(), rated_by=user.id)
+        db.add(target)
+    db.commit()
+    db.refresh(target)
+    return target

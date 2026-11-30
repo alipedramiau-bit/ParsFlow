@@ -4,9 +4,13 @@ import {
   ACTION_LABELS,
   PRIORITY_COLORS,
   PRIORITY_LABELS,
+  SCORE_BANDS,
+  SECTION_LABELS,
   STATUS_COLORS,
   STATUS_LABELS,
+  fmtDate,
   fmtMoney,
+  scoreBandColor,
 } from '../labels'
 
 /** شش وضعیت چرخه جاری — برای نمودار صف مراحل و میانگین توقف */
@@ -48,12 +52,29 @@ export default function ReportsPage({ user, onOpen }) {
   const [rep, setRep] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [scoreRep, setScoreRep] = useState(null) // تحلیل امتیاز کیفیت — فقط منیجر
+  const [scoreError, setScoreError] = useState('')
 
   useEffect(() => {
     api('/reports/summary')
       .then(setRep)
       .catch((e) => setError(e.message))
+    if (user.role === 'manager') {
+      api('/reports/scores')
+        .then(setScoreRep)
+        .catch((e) => setScoreError(e.message))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  async function exportScoresCsv() {
+    setBusy(true)
+    try {
+      await fetchToDisk('/reports/scores.csv', 'wparsa-scores.csv')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (error) return <div className="alert error">{error}</div>
   if (!rep) return <div className="boot">در حال محاسبه گزارش‌ها…</div>
@@ -77,6 +98,19 @@ export default function ReportsPage({ user, onOpen }) {
     value: v,
     color: '#2563eb',
   }))
+
+  // تحلیل امتیاز کیفیت — فقط برای منیجر داده می‌شود
+  const stageRows = scoreRep
+    ? Object.entries(scoreRep.by_stage).map(([k, v]) => ({
+        label: SECTION_LABELS[k] || k,
+        value: v.avg ?? 0,
+        color: '#4f46e5',
+        text: v.count ? `${v.avg.toLocaleString('fa-IR')} — ${v.count.toLocaleString('fa-IR')} امتیاز` : '—',
+      }))
+    : []
+  const scoredStages = scoreRep ? Object.entries(scoreRep.by_stage).filter(([, v]) => v.count > 0 && v.avg !== null) : []
+  const bestStage = scoredStages.length ? scoredStages.reduce((a, b) => (b[1].avg > a[1].avg ? b : a)) : null
+  const worstStage = scoredStages.length ? scoredStages.reduce((a, b) => (b[1].avg < a[1].avg ? b : a)) : null
 
   async function exportCsv() {
     setBusy(true)
@@ -213,6 +247,120 @@ export default function ReportsPage({ user, onOpen }) {
           </div>
         )}
       </div>
+
+      {/* تحلیل امتیاز کیفیت مراحل — فقط منیجر */}
+      {isManager && (
+        <div className="card scorecard">
+          <div className="scoreheadrow">
+            <div>
+              <h2>تحلیل امتیاز کیفیت مراحل</h2>
+              <p className="muted small">
+                جمع‌بندی امتیازهای ۰ تا ۱۰۰ که در جزئیات هر درخواست به کیفیت کار بخش‌ها داده‌اید — برای تشخیص قوی‌ترین و ضعیف‌ترین مراحل چرخه کار
+              </p>
+            </div>
+            {scoreRep && scoreRep.total_scores > 0 && (
+              <button className="btn" onClick={exportScoresCsv} disabled={busy}>
+                ⬇ CSV امتیازها
+              </button>
+            )}
+          </div>
+          {scoreError && <div className="alert error">{scoreError}</div>}
+          {!scoreRep ? (
+            <div className="boot">در حال محاسبه تحلیل امتیازها…</div>
+          ) : scoreRep.total_scores === 0 ? (
+            <p className="muted">هنوز امتیازی ثبت نشده است — در جزئیات هر درخواست از کارت «امتیاز کیفیت مراحل» استفاده کنید.</p>
+          ) : (
+            <>
+              <div className="trendchips">
+                <div className="trendchip">
+                  <span className="num">{scoreRep.avg.toLocaleString('fa-IR', { maximumFractionDigits: 1 })}</span>
+                  <span className="muted">میانگین کل از ۱۰۰</span>
+                </div>
+                <div className="trendchip">
+                  <span className="num">{scoreRep.total_scores.toLocaleString('fa-IR')}</span>
+                  <span className="muted">امتیاز ثبت‌شده</span>
+                </div>
+                {bestStage && (
+                  <div className="trendchip green">
+                    <span className="num">{bestStage[1].avg.toLocaleString('fa-IR')}</span>
+                    <span className="muted">بهترین مرحله: {SECTION_LABELS[bestStage[0]]}</span>
+                  </div>
+                )}
+                {worstStage && (
+                  <div className="trendchip red">
+                    <span className="num">{worstStage[1].avg.toLocaleString('fa-IR')}</span>
+                    <span className="muted">نیازمند بهبود: {SECTION_LABELS[worstStage[0]]}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="reportgrid" style={{ marginTop: 14 }}>
+                <div>
+                  <h3>میانگین به تفکیک مرحله</h3>
+                  <Bars rows={stageRows} />
+                </div>
+                <div>
+                  <h3>توزیع بازه‌های امتیاز</h3>
+                  <div className="trendchips">
+                    {SCORE_BANDS.map((b) => (
+                      <div key={b.key} className="trendchip" style={{ borderTop: `3px solid ${b.color}` }}>
+                        <span className="num" style={{ color: b.color }}>
+                          {scoreRep.distribution[b.key].toLocaleString('fa-IR')}
+                        </span>
+                        <span className="muted">{b.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {scoreRep.monthly.length > 0 && (
+                    <>
+                      <h3 style={{ marginTop: 12 }}>روند ۶ ماه اخیر</h3>
+                      <div className="monthchips">
+                        {scoreRep.monthly.map((m) => (
+                          <span key={m.month} className="monthchip ltr" title="میانگین (تعداد امتیاز)">
+                            {m.month} — {m.avg.toLocaleString('fa-IR', { maximumFractionDigits: 1 })} ({m.count.toLocaleString('fa-IR')})
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <h3 style={{ marginTop: 14 }}>آخرین امتیازها</h3>
+              <div className="tablewrap">
+                <table className="grid">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>عنوان پروژه</th>
+                      <th>مرحله</th>
+                      <th>امتیاز</th>
+                      <th>توضیح</th>
+                      <th>تاریخ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scoreRep.recent.map((x) => (
+                      <tr key={`${x.request_id}-${x.stage}`} onClick={() => onOpen(x.request_id)}>
+                        <td>{x.request_id.toLocaleString('fa-IR')}</td>
+                        <td className="strong">{x.title}</td>
+                        <td>{SECTION_LABELS[x.stage] || x.stage}</td>
+                        <td>
+                          <span className="scorechip" style={{ background: scoreBandColor(x.score) }}>
+                            {x.score.toLocaleString('fa-IR')}
+                          </span>
+                        </td>
+                        <td className="muted">{x.note || '—'}</td>
+                        <td className="nowrap">{fmtDate(x.date)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

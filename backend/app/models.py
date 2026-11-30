@@ -10,6 +10,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -168,3 +169,23 @@ class MessageAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     message: Mapped["Message"] = relationship(back_populates="attachments")
+
+
+class StageScore(Base):
+    """امتیاز کیفیت کار هر مرحله از ۱۰۰ — فقط منیجر ثبت می‌کند؛ برای هر (درخواست، مرحله) یک رکورد
+    که با امتیازدهی دوباره به‌روزرسانی می‌شود (آخرین امتیاز معتبر است) و در گزارش تحلیل امتیازها جمع می‌شود."""
+
+    __tablename__ = "stage_scores"
+    __table_args__ = (UniqueConstraint("request_id", "stage", name="uq_score_request_stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
+    stage: Mapped[Section] = mapped_column(SAEnum(Section))
+    score: Mapped[int]  # ۰ تا ۱۰۰
+    note: Mapped[str] = mapped_column(Text, default="")  # توضیح اختیاری منیجر
+    rated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    request: Mapped["WorkRequest"] = relationship()
+    rater: Mapped["User"] = relationship()

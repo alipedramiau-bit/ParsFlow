@@ -1,18 +1,19 @@
 """گزارش‌گیری وپارسا: خلاصه آماری چرخه کار + خروجی CSV — همیشه فقط روی درخواست‌های
-در دامنه دسترسی کاربر (منیجر کل سامانه، بقیه ساخته‌های خود + صف بخش‌های مجاز)."""
+در دامنه دسترسی کاربر (منیجر کل سامانه، بقیه ساخته‌های خود + صف بخش‌های مجاز).
+تحلیل امتیازهای کیفیت مراحل فقط برای منیجر است (امتیازدهی هم فقط منیجر)."""
 import csv
 import io
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import Priority, Role, StageLog, Status, User, WorkRequest
+from ..models import Priority, Role, Section, StageLog, StageScore, Status, User, WorkRequest
 from .requests import SECTION_TO_STATUS
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -44,6 +45,20 @@ PRIORITY_FA = {
     Priority.high: "زیاد",
     Priority.urgent: "فوری",
 }
+SECTION_FA = {
+    Section.initial: "درخواست اولیه",
+    Section.sales: "دپارتمان فروش",
+    Section.warehouse: "دپارتمان انبار",
+    Section.technical: "دپارتمان فنی",
+    Section.finance: "دپارتمان مالی",
+    Section.final: "تائید نهایی",
+}
+SCORE_STAGES = [Section.initial, Section.sales, Section.warehouse, Section.technical, Section.finance, Section.final]
+
+
+def _require_manager(user: User) -> None:
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="گزارش امتیاز کیفیت فقط برای منیجر است")
 
 
 def _utcnow_naive() -> datetime:
@@ -194,6 +209,140 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
         )
 
     filename = f"wparsa-report-{now:%Y%m%d}.csv"
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------- تحلیل امتیازهای کیفیت مراحل (فقط منیجر) ----------
+
+# بازه‌های تحلیل امتیاز از ۱۰۰ — متناسب با مقیاس درصدی
+SCORE_BANDS = [
+    ("excellent", 90),  # عالی: ۹۰ تا ۱۰۰
+    ("good", 75),       # خوب: ۷۵ تا ۸۹
+    ("medium", 60),     # متوسط: ۶۰ تا ۷۴
+    ("weak", 0),        # ضعیف: کمتر از ۶۰
+]
+
+
+def _band(score: int) -> str:
+    for key, floor in SCORE_BANDS:
+        if score >= floor:
+            return key
+    return "weak"
+
+
+@router.get("/scores")
+def score_analysis(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """تحلیل امتیازهای کیفیت ثبت‌شده توسط منیجر — میانگین کل، به تفکیک مرحله، توزیع بازه‌ها،
+    روند ۶ ماه اخیر و آخرین امتیازها؛ فقط منیجر"""
+    _require_manager(user)
+    scores = (
+        db.query(StageScore)
+        .options(selectinload(StageScore.rater), selectinload(StageScore.request))
+        .order_by(StageScore.id)
+        .all()
+    )
+    values = [s.score for s in scores]
+
+    by_stage: dict[str, dict] = {}
+    for sec in SCORE_STAGES:
+        group = [s.score for s in scores if s.stage == sec]
+        by_stage[sec.value] = {
+            "count": len(group),
+            "avg": _avg(group),
+            "min": min(group) if group else None,
+            "max": max(group) if group else None,
+        }
+
+    dist = Counter(_band(v) for v in values)
+    distribution = {key: dist.get(key, 0) for key, _ in SCORE_BANDS}
+
+    # روند ۶ ماه اخیر — میانگین و تعداد امتیاز هر ماه
+    now = _utcnow_naive()
+    first_of_current = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    months_back = first_of_current
+    for _ in range(5):
+        months_back = (months_back - timedelta(days=1)).replace(day=1)
+    monthly: dict[str, list[int]] = defaultdict(list)
+    for s in scores:
+        if s.created_at and s.created_at >= months_back:
+            monthly[s.created_at.strftime("%Y-%m")].append(s.score)
+    trend = [
+        {"month": m, "avg": _avg(monthly[m]), "count": len(monthly[m])}
+        for m in sorted(monthly)
+    ]
+
+    recent = [
+        {
+            "request_id": s.request_id,
+            "title": s.request.title,
+            "org_name": s.request.org_name,
+            "stage": s.stage.value,
+            "score": s.score,
+            "note": s.note,
+            "rater": s.rater.full_name,
+            "date": s.updated_at.isoformat() if s.updated_at else None,
+        }
+        for s in sorted(scores, key=lambda x: -x.id)[:10]
+    ]
+
+    return {
+        "total_scores": len(scores),
+        "avg": _avg(values),
+        "min": min(values) if values else None,
+        "max": max(values) if values else None,
+        "by_stage": by_stage,
+        "distribution": distribution,
+        "monthly": trend,
+        "recent": recent,
+    }
+
+
+@router.get("/scores.csv")
+def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """خروجی CSV همه امتیازهای کیفیت برای تحلیل در اکسل — فقط منیجر؛ با BOM فارسی"""
+    _require_manager(user)
+    scores = (
+        db.query(StageScore)
+        .options(selectinload(StageScore.rater), selectinload(StageScore.request))
+        .order_by(StageScore.request_id, StageScore.id)
+        .all()
+    )
+    now = _utcnow_naive()
+
+    buf = io.StringIO()
+    buf.write("\ufeff")  # BOM — اکسل بدون این کاراکتر، فارسی را خراب نمایش می‌دهد
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "شناسه درخواست",
+            "عنوان پروژه",
+            "سازمان",
+            "مرحله",
+            "امتیاز (از ۱۰۰)",
+            "توضیح منیجر",
+            "امتیازدهنده",
+            "تاریخ امتیاز",
+        ]
+    )
+    for s in scores:
+        writer.writerow(
+            [
+                s.request_id,
+                s.request.title,
+                s.request.org_name,
+                SECTION_FA.get(s.stage, s.stage.value),
+                s.score,
+                s.note,
+                s.rater.full_name,
+                s.updated_at.strftime("%Y-%m-%d %H:%M") if s.updated_at else "",
+            ]
+        )
+
+    filename = f"wparsa-scores-{now:%Y%m%d}.csv"
     return Response(
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",

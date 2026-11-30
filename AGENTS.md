@@ -57,9 +57,9 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 | `backend/app/schemas.py` | ورودی/خروجی Pydantic v2 و قیدها (طول‌ها، هزینه ≥ ۰، ساخت کاربر و ویرایش آن) |
 | `backend/app/auth.py` | JWT، هش `pbkdf2_sha256`، وابستگی `require_sections` (منیجر همیشه مجاز) |
 | `backend/app/routers/users.py` | مدیریت کاربران توسط منیجر: ساخت، ویرایش بخش‌ها/رمز، فعال‌سازی، حذف |
-| `backend/app/routers/requests.py` | ثبت درخواست، ضمیمه‌ها و **همه گذارهای چرخه کار** (نگاه به `docs/WORKFLOW.md`) |
+| `backend/app/routers/requests.py` | ثبت درخواست، ضمیمه‌ها، همه گذارهای چرخه کار و **امتیاز کیفیت مراحل** (`/{rid}/scores` — فقط منیجر، ۰-۱۰۰، upsert، فقط مراحل کارشده در تاریخچه) |
 | `backend/app/routers/attachments.py` | دانلود امن ضمیمه با چک دسترسی |
-| `backend/app/routers/reports.py` | گزارشات: خلاصه آماری چرخه کار و خروجی CSV — با همان دامنه دسترسی فهرست درخواست‌ها |
+| `backend/app/routers/reports.py` | گزارشات: خلاصه آماری چرخه کار و خروجی CSV — با همان دامنه دسترسی فهرست درخواست‌ها + **تحلیل امتیاز کیفیت** (`/scores` و `/scores.csv` — فقط منیجر) |
 | `backend/app/routers/messages.py` | پیام‌رسانی داخلی: صندوق دریافت/ارسال، ارسال با ضمیمه در `uploads/message_{id}/`، خوانده‌شدن با باز کردن پیام — دسترسی فقط فرستنده و گیرنده |
 | `frontend/src/components/MessagesPage.jsx` | صفحه پیام‌ها: دریافت‌شده/ارسال‌شده/پیام جدید + پاسخ سریع |
 | `frontend/src/labels.js` | **تمام** برچسب‌های فارسی وضعیت/بخش/اولویت + `hasSection` |

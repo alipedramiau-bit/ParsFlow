@@ -14,6 +14,7 @@ import {
   fmtMoney,
   fmtSize,
   hasSection,
+  scoreBandColor,
 } from '../labels'
 
 const STAGE_SHORT = {
@@ -51,6 +52,11 @@ export default function RequestDetail({ user, id, onBack }) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // امتیاز کیفیت مراحل (فقط منیجر)
+  const [scores, setScores] = useState([])
+  const [scoreDrafts, setScoreDrafts] = useState({})
+  const [scoreBusy, setScoreBusy] = useState(false)
+
   // فیلدهای اقدام‌ها
   const [note, setNote] = useState('')
   const [estCost, setEstCost] = useState('')
@@ -70,6 +76,11 @@ export default function RequestDetail({ user, id, onBack }) {
 
   useEffect(() => {
     load()
+    if (user.role === 'manager') {
+      api(`/requests/${id}/scores`)
+        .then(setScores)
+        .catch(() => {})
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
@@ -86,6 +97,11 @@ export default function RequestDetail({ user, id, onBack }) {
   const canUpload = (isManager || isOwner) && !['completed', 'rejected'].includes(req.status)
   const active = !['completed', 'rejected'].includes(req.status)
   const lastReject = [...req.logs].reverse().find((l) => l.action === 'reject')
+
+  // مرحله‌های امتیازپذیر: هر بخشی که در تاریخچه این درخواست کار شده (به ترتیب چرخه) — فقط منیجر امتیاز می‌دهد
+  const touchedSections = [...new Set(req.logs.flatMap((l) => [STATUS_SECTION[l.from_status], STATUS_SECTION[l.to_status]].filter(Boolean)))]
+  const scoreableStages = CYCLE_SECTIONS.filter((s) => touchedSections.includes(s))
+  const avgScore = scores.length ? scores.reduce((s, x) => s + x.score, 0) / scores.length : null
 
   async function run(url, body, successMsg) {
     setBusy(true)
@@ -137,6 +153,27 @@ export default function RequestDetail({ user, id, onBack }) {
       return
     }
     run(url, { approve: false, note }, 'درخواست رد شد')
+  }
+
+  async function saveScore(sec) {
+    const draft = scoreDrafts[sec] || {}
+    if (draft.score === '' || draft.score === undefined) {
+      setError('امتیاز را وارد کنید (۰ تا ۱۰۰)')
+      return
+    }
+    setScoreBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      await api(`/requests/${id}/scores`, { method: 'POST', body: { stage: sec, score: Number(draft.score), note: draft.note || '' } })
+      setMsg(`امتیاز «${SECTION_LABELS[sec]}» ثبت شد`)
+      setScores(await api(`/requests/${id}/scores`))
+      setScoreDrafts((d) => ({ ...d, [sec]: { score: '', note: '' } }))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setScoreBusy(false)
+    }
   }
 
   function withdraw() {
@@ -319,6 +356,67 @@ export default function RequestDetail({ user, id, onBack }) {
           </div>
         )}
       </div>
+
+      {/* امتیاز کیفیت مراحل — فقط منیجر، از ۱۰۰ */}
+      {isManager && (
+        <div className="card">
+          <h2>امتیاز کیفیت مراحل (از ۱۰۰)</h2>
+          <p className="muted small">
+            کیفیت کار هر بخش در این درخواست را تخمین بزنید و امتیاز دهید؛ امتیاز هر مرحله قابل ویرایش است (آخرین امتیاز معتبر است) و در گزارش «تحلیل امتیازها» جمع می‌شود.
+          </p>
+          {scoreableStages.length === 0 ? (
+            <p className="muted">هنوز مرحله‌ای در این درخواست کار نشده تا امتیاز بگیرد.</p>
+          ) : (
+            <div className="scorerows">
+              {scoreableStages.map((sec) => {
+                const existing = scores.find((s) => s.stage === sec)
+                const draft = scoreDrafts[sec] || {}
+                return (
+                  <div key={sec} className="scorerow">
+                    <div className="scorewho">
+                      <strong>{SECTION_LABELS[sec]}</strong>
+                      {existing && (
+                        <span className="scorechip" style={{ background: scoreBandColor(existing.score) }}>
+                          {existing.score.toLocaleString('fa-IR')}
+                        </span>
+                      )}
+                      {existing && <span className="muted small">آخرین ثبت: {fmtDate(existing.updated_at || existing.created_at)}</span>}
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      className="ltr scoreinput"
+                      placeholder="۰ تا ۱۰۰"
+                      value={draft.score ?? ''}
+                      onChange={(e) => setScoreDrafts({ ...scoreDrafts, [sec]: { ...draft, score: e.target.value } })}
+                    />
+                    <input
+                      className="scorenote"
+                      placeholder="توضیح (اختیاری)…"
+                      value={draft.note ?? ''}
+                      onChange={(e) => setScoreDrafts({ ...scoreDrafts, [sec]: { ...draft, note: e.target.value } })}
+                    />
+                    <button
+                      className="btn small primary"
+                      disabled={scoreBusy || draft.score === '' || draft.score === undefined || Number(draft.score) < 0 || Number(draft.score) > 100}
+                      onClick={() => saveScore(sec)}
+                    >
+                      {existing ? 'ویرایش امتیاز' : 'ثبت امتیاز'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {scores.length > 0 && (
+            <p className="scoreavg">
+              میانگین امتیاز این درخواست: <strong>{avgScore.toLocaleString('fa-IR', { maximumFractionDigits: 1 })}</strong> از ۱۰۰ —{' '}
+              {scores.length.toLocaleString('fa-IR')} مرحله امتیاز گرفته است
+            </p>
+          )}
+        </div>
+      )}
 
       {/* پنل اقدام — فقط برای بخش مربوطه در مرحله مربوطه */}
       {active && (

@@ -176,3 +176,26 @@ class MessageOut(BaseModel):
 
 class UnreadOut(BaseModel):
     count: int
+
+
+# ---------- امتیاز کیفیت مراحل (فقط منیجر) ----------
+
+
+class ScoreCreate(BaseModel):
+    """ثبت/به‌روزرسانی امتیاز کیفیت کار یک مرحله — امتیاز از ۱۰۰"""
+
+    stage: Section
+    score: int = Field(..., ge=0, le=100)
+    note: str = Field("", max_length=1000)
+
+
+class ScoreOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stage: Section
+    score: int
+    note: str
+    created_at: datetime
+    updated_at: datetime
+    rater: UserOut

@@ -1390,3 +1390,85 @@ table.grid tbody tr:hover {
 .grow {
   flex: 1;
 }
+
+/* ---------- امتیاز کیفیت مراحل ---------- */
+.scorerows {
+  margin-top: 8px;
+}
+
+.scorerow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.scorerow:last-child {
+  border-bottom: none;
+}
+
+.scorewho {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 240px;
+  flex: 1;
+}
+
+.scorechip {
+  color: #fff;
+  border-radius: 99px;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.scoreinput {
+  width: 130px;
+}
+
+.scorenote {
+  flex: 2;
+  min-width: 180px;
+}
+
+.scoreavg {
+  margin-top: 10px;
+}
+
+.scoreheadrow {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.monthchips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.monthchip {
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 3px 12px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .scorewho {
+    min-width: 100%;
+  }
+
+  .scoreinput,
+  .scorenote {
+    min-width: 100%;
+  }
+}
