@@ -283,7 +283,7 @@ def score_analysis(user: User = Depends(get_current_user), db: Session = Depends
             "stage": s.stage.value,
             "score": s.score,
             "note": s.note,
-            "rater": s.rater.full_name,
+            "rater": s.rater.full_name if s.rater else "کاربر حذف‌شده",
             "date": s.updated_at.isoformat() if s.updated_at else None,
         }
         for s in sorted(scores, key=lambda x: -x.id)[:10]
@@ -337,7 +337,7 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
                 SECTION_FA.get(s.stage, s.stage.value),
                 s.score,
                 s.note,
-                s.rater.full_name,
+                s.rater.full_name if s.rater else "کاربر حذف‌شده",
                 s.updated_at.strftime("%Y-%m-%d %H:%M") if s.updated_at else "",
             ]
         )
@@ -397,7 +397,7 @@ def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Ses
                 r.id,
                 r.title,
                 r.org_name,
-                r.creator.full_name if r.creator else "",
+                r.creator.full_name if r.creator else "کاربر حذف‌شده",
                 PRIORITY_FA[r.priority],
                 r.estimated_cost if r.estimated_cost is not None else "",
                 r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",

@@ -50,11 +50,11 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 | فایل | مسئولیت |
 |---|---|
 | `backend/main.py` | لانچر اجرای مستقیم (پورت 8003) |
-| `backend/app/main.py` | نقطه ورود FastAPI، `DEMO_USERS`، CORS، mount سرو فرانت بیلدشده |
+| `backend/app/main.py` | نقطه ورود FastAPI، `DEMO_USERS`، CORS، mount سرو فرانت بیلدشده، **مهاجرت افزودنی عمومی** (هر ستون مدلِ غایب در جدول‌های موجود با پیش‌فرض امن خودکار اضافه می‌شود — ارتقای دیتابیس‌های قدیمی بدون از دست رفتن داده) + چک توقف فقط برای نسخه ۱٫۰ |
 | `backend/app/config.py` | متغیرهای محیطی: `WPARSA_SECRET`، `WPARSA_DB`، `WPARSA_UPLOADS`، `WPARSA_TOKEN_MINUTES` |
 | `backend/app/models.py` | مدل‌ها و Enumها: `Role` (manager/user)، `Section` (۶ بخش)، `Status` (۸ وضعیت)، `Priority` (۴ سطح) + جداول User (با `sections`)، WorkRequest، Attachment، StageLog |
 | `backend/app/demo_data.py` | داده‌های نمونه: ۸ درخواست (یک برای هر وضعیت) با StageLog، هزینه و ضمیمه |
-| `backend/app/schemas.py` | ورودی/خروجی Pydantic v2 و قیدها (طول‌ها، هزینه ≥ ۰، ساخت کاربر و ویرایش آن) |
+| `backend/app/schemas.py` | ورودی/خروجی Pydantic v2 و قیدها (طول‌ها، هزینه ≥ ۰، ساخت کاربر و ویرایش آن) — ارجاع‌های کاربر در خروجی (`creator`، `sender`، `recipient`، `rater`) اختیاری‌اند برای تحمل رکوردهای بدون کاربرِ نسخه‌های قدیمی |
 | `backend/app/auth.py` | JWT، هش `pbkdf2_sha256`، وابستگی `require_sections` (منیجر همیشه مجاز) |
 | `backend/app/routers/users.py` | مدیریت کاربران توسط منیجر: ساخت کاربر یا **مدیر سامانه جدید** (`role=manager`)، تغییر نقش، فعال‌سازی — **حذف نرم:** حذف کاربر دارای داده با ستون `is_deleted` (رکوردها با نام کاربر حفظ می‌شوند، ورود بلاک، خارج از فهرست‌ها، نام کاربری آزاد نمی‌شود)، حذف کامل فقط برای کاربر بدون داده، بازگرداندن با `/{uid}/restore` و فهرست `/deleted`، همیشه حداقل یک مدیر فعال، تغییر نقش/وضعیت حساب خود ممنوع |
 | `backend/app/routers/admin.py` | پشتیبان‌گیری (`GET /api/admin/backup` → ZIP دیتابیس + uploads + meta.json) و بازیابی (`POST /api/admin/restore` با اعتبارسنجی ZIP/دیتابیس و پشتیبان خودکار پیش از جایگزینی در `backend/backups/`) — فقط منیجر |

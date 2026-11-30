@@ -12,9 +12,9 @@ function MessageRow({ m, outgoing, onOpen }) {
     <button className={`msgrow ${!outgoing && !m.is_read ? 'unread' : ''}`} onClick={() => onOpen(m)}>
       <div className="msgmeta">
         {!outgoing && !m.is_read && <span className="unreaddot" title="خوانده‌نشده" />}
-        <strong>{other.full_name}</strong>
-        {other.role === 'manager' && <span className="sbadge all">منیجر</span>}
-        {(other.sections || []).map((s) => (
+        <strong>{other ? other.full_name : 'کاربر حذف‌شده'}</strong>
+        {other && other.role === 'manager' && <span className="sbadge all">منیجر</span>}
+        {other && (other.sections || []).map((s) => (
           <span key={s} className="sbadge">
             {SECTION_SHORT[s] || s}
           </span>
@@ -41,13 +41,13 @@ function MessageDetail({ d, me, onBack, onReply }) {
   return (
     <div className="card msgdetail">
       <div className="msgmeta">
-        {d.sender.id === me.id ? (
+        {d.sender && d.sender.id === me.id ? (
           <span>
-            به: <strong>{d.recipient.full_name}</strong>
+            به: <strong>{d.recipient ? d.recipient.full_name : 'کاربر حذف‌شده'}</strong>
           </span>
         ) : (
           <span>
-            از: <strong>{d.sender.full_name}</strong>
+            از: <strong>{d.sender ? d.sender.full_name : 'کاربر حذف‌شده'}</strong>
           </span>
         )}
         <span className="grow" />
@@ -68,7 +68,7 @@ function MessageDetail({ d, me, onBack, onReply }) {
         </div>
       )}
       <div className="formactions">
-        {d.recipient.id === me.id && (
+        {d.sender && d.recipient && d.recipient.id === me.id && (
           <button className="btn primary" onClick={() => onReply(d)}>
             پاسخ به فرستنده
           </button>

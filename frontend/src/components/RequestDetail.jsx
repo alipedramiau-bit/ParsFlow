@@ -239,7 +239,7 @@ export default function RequestDetail({ user, id, onBack }) {
           {lastReject && (
             <span>
               {' '}
-              توسط {lastReject.actor ? lastReject.actor.full_name : '—'} — دلیل: {lastReject.note || '—'}
+              توسط {lastReject.actor ? lastReject.actor.full_name : 'کاربر حذف‌شده'} — دلیل: {lastReject.note || '—'}
             </span>
           )}
         </div>
@@ -272,7 +272,7 @@ export default function RequestDetail({ user, id, onBack }) {
           <div>
             <span className="ilabel">ثبت‌کننده</span>
             <span>
-              {req.creator ? req.creator.full_name : '—'} ({ROLE_LABELS[req.creator?.role] || '—'})
+              {req.creator ? req.creator.full_name : 'کاربر حذف‌شده'} ({ROLE_LABELS[req.creator?.role] || '—'})
             </span>
           </div>
           <div>
@@ -588,7 +588,7 @@ export default function RequestDetail({ user, id, onBack }) {
                 <div className="tl-head">
                   <strong>{ACTION_LABELS[l.action] || l.action}</strong>
                   <span className="tl-status">{STATUS_LABELS[l.to_status]}</span>
-                  <span className="muted">{l.actor ? l.actor.full_name : '—'}</span>
+                  <span className="muted">{l.actor ? l.actor.full_name : 'کاربر حذف‌شده'}</span>
                   <span className="muted nowrap">{fmtDate(l.created_at)}</span>
                 </div>
                 {l.note && <div className="tl-note">{l.note}</div>}

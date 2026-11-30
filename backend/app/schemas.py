@@ -86,7 +86,7 @@ class RequestBrief(BaseModel):
     estimated_cost: Optional[int] = None
     created_at: datetime
     updated_at: datetime
-    creator: UserOut
+    creator: Optional[UserOut] = None  # اگر ثبت‌کننده از نسخه‌های قدیمی حذف شده باشد null است — «کاربر حذف‌شده»
 
 
 class RequestOut(RequestBrief):
@@ -171,8 +171,8 @@ class MessageOut(BaseModel):
     is_read: bool
     read_at: Optional[datetime] = None
     created_at: datetime
-    sender: UserOut
-    recipient: UserOut
+    sender: Optional[UserOut] = None     # فرستنده حذف‌شده (نسخه‌های قدیمی) → null
+    recipient: Optional[UserOut] = None  # گیرنده حذف‌شده (نسخه‌های قدیمی) → null
     attachments: list[MessageAttachmentOut] = []
 
 
@@ -200,4 +200,4 @@ class ScoreOut(BaseModel):
     note: str
     created_at: datetime
     updated_at: datetime
-    rater: UserOut
+    rater: Optional[UserOut] = None  # امتیازدهنده حذف‌شده (نسخه‌های قدیمی) → null

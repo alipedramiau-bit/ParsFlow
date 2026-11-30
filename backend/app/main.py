@@ -1,10 +1,12 @@
 """نقطه ورود سامانه WPARSA — بک‌اند FastAPI"""
+import enum
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect, text
+from sqlalchemy import JSON, inspect, text
+from sqlalchemy.schema import CreateColumn
 
 from . import config
 from .auth import hash_password
@@ -28,14 +30,15 @@ DEMO_USERS = [
 
 
 def _ensure_schema_is_current() -> None:
-    """تشخیص دیتابیس قدیمی (نسخه ۱٫۰) و توقف با پیام روشن — create_all جدول موجود را ارتقا نمی‌دهد"""
+    """تشخیص دیتابیس خیلی قدیمی (نسخه ۱٫۰ — قبل از بخش‌ها و سیستم منیجر) و توقف با پیام روشن —
+    از نسخه ۱٫۶٫۲ همه ستون‌های بعد از ۱٫۱ (is_active، phone، email، is_deleted و...) خودکار اضافه می‌شوند"""
     insp = inspect(engine)
     if insp.has_table("users"):
         cols = {c["name"] for c in insp.get_columns("users")}
-        if cols and "is_active" not in cols:
+        if cols and ("role" not in cols or "sections" not in cols):
             raise RuntimeError(
                 "\n" + "=" * 70 +
-                "\n❌ دیتابیس شما از نسخه قدیمی ۱٫۰ وپارساست و با نسخه ۱٫۱ ناسازگار است."
+                "\n❌ دیتابیس شما از نسخه قدیمی ۱٫۰ وپارساست و با نسخه‌های بعدی ناسازگار است."
                 "\n   ساختار جدول‌ها در نسخه ۱٫۱ تغییر کرده (بخش‌ها + سیستم منیجر)."
                 "\n✅ راه‌حل: فایل دیتابیس قدیمی را حذف و سرور را دوباره اجرا کنید تا با ساختار جدید ساخته شود:"
                 "\n       rm backend/wparsa.db        (از ریشه پروژه)"
@@ -46,23 +49,51 @@ def _ensure_schema_is_current() -> None:
             )
 
 
+def _column_default_literal(col) -> str | None:
+    """مقدار پیش‌فرض امن برای ADD COLUMN در SQLite — None یعنی بدون پیش‌فرض"""
+    d = col.default
+    if d is not None and getattr(d, "is_scalar", False):
+        v = d.arg
+        if isinstance(v, bool):
+            return "1" if v else "0"
+        if isinstance(v, int):
+            return str(v)
+        if isinstance(v, enum.Enum):
+            return "'" + str(v.value).replace("'", "''") + "'"
+        if isinstance(v, str):
+            return "'" + v.replace("'", "''") + "'"
+        return None
+    if isinstance(col.type, JSON):  # ستون JSON (مثل sections) — آرایه خالی تا داده‌های قدیمی سالم بمانند
+        return "'[]'"
+    return None
+
+
 def _migrate_additive() -> None:
-    """مهاجرت افزودنی برای دیتابیس‌های موجود (نسخه ۱٫۴): افزودن ستون‌های phone/email به users
-    جدول‌های جدید (messages، message_attachments) توسط create_all ساخته می‌شوند؛ ستون جدید روی جدول موجود نه."""
+    """مهاجرت افزودنی عمومی (نسخه ۱٫۶٫۲): هر ستونِ مدل که در جدول‌های موجود دیتابیس نیست
+    به‌صورت خودکار اضافه می‌شود — ارتقای بی‌دردسر دیتابیس‌های هر نسخه قدیمی‌تر بدون از دست رفتن داده."""
     insp = inspect(engine)
-    if insp.has_table("users"):
-        cols = {c["name"] for c in insp.get_columns("users")}
-        if cols:
-            with engine.begin() as conn:
-                if "phone" not in cols:
-                    conn.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
-                    print("ستون phone به جدول users اضافه شد (مهاجرت ۱٫۴)")
-                if "email" not in cols:
-                    conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(120)"))
-                    print("ستون email به جدول users اضافه شد (مهاجرت ۱٫۴)")
-                if "is_deleted" not in cols:
-                    conn.execute(text("ALTER TABLE users ADD COLUMN is_deleted BOOLEAN DEFAULT 0"))
-                    print("ستون is_deleted به جدول users اضافه شد (مهاجرت ۱٫۶٫۱ — حذف نرم کاربر)")
+    added = 0
+    with engine.begin() as conn:
+        for tname, table in Base.metadata.tables.items():
+            if not insp.has_table(tname):
+                continue
+            cols = {c["name"] for c in insp.get_columns(tname)}
+            for col in table.columns:
+                if col.name in cols:
+                    continue
+                ddl = str(CreateColumn(col).compile(dialect=engine.dialect))
+                # SQLite: ستون NOT NULL باید DEFAULT داشته باشد؛ وگرنه nullable می‌شود تا داده‌های قدیمی حفظ شوند
+                if "NOT NULL" in ddl and "DEFAULT" not in ddl:
+                    literal = _column_default_literal(col)
+                    if literal is not None:
+                        ddl = ddl.replace("NOT NULL", f"NOT NULL DEFAULT {literal}", 1)
+                    else:
+                        ddl = ddl.replace("NOT NULL", "", 1)
+                conn.execute(text(f"ALTER TABLE {tname} ADD COLUMN {ddl}"))
+                print(f"ستون {tname}.{col.name} اضافه شد (مهاجرت خودکار)")
+                added += 1
+    if added:
+        print(f"مهاجرت افزودنی کامل شد — {added} ستون به جدول‌های موجود اضافه شد")
 
 
 # چک اسکیما در زمان import — پیش از شروع uvicorn تا پیام خطا بدون traceback نمایش داده شود

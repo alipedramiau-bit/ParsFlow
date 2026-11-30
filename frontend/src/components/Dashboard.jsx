@@ -150,7 +150,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
                     </span>
                   </td>
                   <td>{fmtMoney(r.estimated_cost)}</td>
-                  <td>{r.creator ? r.creator.full_name : '—'}</td>
+                  <td>{r.creator ? r.creator.full_name : 'کاربر حذف‌شده'}</td>
                   <td className="muted nowrap">{fmtDate(r.updated_at)}</td>
                   <td>
                     <button className="btn small" onClick={(e) => { e.stopPropagation(); onOpen(r.id) }}>
