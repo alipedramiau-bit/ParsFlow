@@ -64,6 +64,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120))
     role: Mapped[Role] = mapped_column(SAEnum(Role), default=Role.user)
     is_active: Mapped[bool] = mapped_column(default=True)
+    is_deleted: Mapped[bool] = mapped_column(default=False)  # حذف نرم — حساب حذف ولی رکوردهای کاربر حفظ می‌شوند
     sections: Mapped[list[str]] = mapped_column(JSON, default=list)  # بخش‌های مجاز کاربر
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)   # شماره موبایل
     email: Mapped[str | None] = mapped_column(String(120), nullable=True)  # ایمیل

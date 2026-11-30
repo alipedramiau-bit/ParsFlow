@@ -60,6 +60,9 @@ def _migrate_additive() -> None:
                 if "email" not in cols:
                     conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(120)"))
                     print("ستون email به جدول users اضافه شد (مهاجرت ۱٫۴)")
+                if "is_deleted" not in cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN is_deleted BOOLEAN DEFAULT 0"))
+                    print("ستون is_deleted به جدول users اضافه شد (مهاجرت ۱٫۶٫۱ — حذف نرم کاربر)")
 
 
 # چک اسکیما در زمان import — پیش از شروع uvicorn تا پیام خطا بدون traceback نمایش داده شود

@@ -13,10 +13,39 @@ export default function UserManagement({ user, onBack }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [editingId, setEditingId] = useState(null)
   const [restoreFile, setRestoreFile] = useState(null)
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [deletedItems, setDeletedItems] = useState(null)
 
   async function load() {
     try {
       setItems(await api('/users'))
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function loadDeleted() {
+    try {
+      setDeletedItems(await api('/users/deleted'))
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  function toggleDeleted() {
+    const next = !showDeleted
+    setShowDeleted(next)
+    if (next && deletedItems === null) loadDeleted()
+  }
+
+  async function restoreUser(u) {
+    if (!window.confirm(`بازگرداندن حساب «${u.username}» و فعال‌سازی دوباره آن؟`)) return
+    setError('')
+    setMsg('')
+    try {
+      await api(`/users/${u.id}/restore`, { method: 'POST' })
+      setMsg(`کاربر «${u.username}» بازگردانده شد و فعال است`)
+      await Promise.all([load(), loadDeleted()])
     } catch (e) {
       setError(e.message)
     }
@@ -137,12 +166,16 @@ export default function UserManagement({ user, onBack }) {
   }
 
   async function remove(u) {
-    if (!window.confirm(`حذف حساب «${u.username}» قابل بازگشت نیست. مطمئن هستید؟`)) return
+    if (!window.confirm(`حذف حساب «${u.username}»؟ درخواست‌ها، اقدام‌ها، پیام‌ها و امتیازهای ثبت‌شده او حذف نمی‌شوند و با نام خودش حفظ می‌مانند؛ بعداً از بخش «کاربران حذف‌شده» قابل بازگشت است. ادامه می‌دهید؟`)) return
     setError('')
     setMsg('')
     try {
-      await api(`/users/${u.id}`, { method: 'DELETE' })
-      setMsg(`کاربر «${u.username}» حذف شد`)
+      const res = await api(`/users/${u.id}`, { method: 'DELETE' })
+      setMsg(
+        res && res.soft_deleted
+          ? `کاربر «${res.username}» حذف شد — ${(res.preserved.requests || 0).toLocaleString('fa-IR')} درخواست، ${(res.preserved.logs || 0).toLocaleString('fa-IR')} اقدام و ${(res.preserved.messages || 0).toLocaleString('fa-IR')} پیام او با نامش حفظ شد`
+          : `کاربر «${u.username}» به‌طور کامل حذف شد`
+      )
       await load()
     } catch (e) {
       setError(e.message)
@@ -352,8 +385,56 @@ export default function UserManagement({ user, onBack }) {
         </table>
         {items === null && <div className="boot">در حال دریافت کاربران…</div>}
       </div>
+
+      {/* کاربران حذف‌شده (حذف نرم) — رکوردهای آن‌ها با نامشان حفظ شده و قابل بازگشت است */}
+      <div className="card">
+        <button type="button" className="btn ghost" onClick={toggleDeleted} disabled={busy}>
+          {showDeleted ? '▲ بستن کاربران حذف‌شده' : '▼ کاربران حذف‌شده'}
+        </button>
+        <p className="muted small">
+          کاربر حذف‌شده از ورود، فهرست کاربران و گیرندگان پیام خارج می‌شود ولی همه رکوردهای ثبت‌شده او با نام خودش در سامانه باقی می‌ماند.
+        </p>
+        {showDeleted && (
+          <div className="tablewrap">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>نام کاربری</th>
+                  <th>نام کامل</th>
+                  <th>نقش</th>
+                  <th>وضعیت</th>
+                  <th>اقدام</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(deletedItems || []).map((u) => (
+                  <tr key={u.id} className="inactiverow">
+                    <td>{u.id.toLocaleString('fa-IR')}</td>
+                    <td className="strong ltr">{u.username}</td>
+                    <td>{u.full_name}</td>
+                    <td>{u.role === 'manager' ? 'منیجر' : 'کاربر'}</td>
+                    <td>
+                      <span className="badge offbadge" style={{ background: '#94a3b8' }}>
+                        حذف‌شده
+                      </span>
+                    </td>
+                    <td>
+                      <button className="btn small" onClick={() => restoreUser(u)}>
+                        بازگرداندن
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {deletedItems !== null && deletedItems.length === 0 && <div className="muted small">هیچ کاربر حذف‌شده‌ای وجود ندارد</div>}
+            {deletedItems === null && <div className="boot">در حال دریافت…</div>}
+          </div>
+        )}
+      </div>
       <p className="muted usershint">
-        نکته‌ها: غیرفعال‌سازی کاربر هیچ داده‌ای حذف نمی‌کند — درخواست‌ها، اقدام‌ها، پیام‌ها و امتیازهای او با نام خودش حفظ می‌شوند؛ حذف فیزیکی فقط برای کاربران بدون هیچ داده ثبت‌شده ممکن است. کاربر غیرفعال نمی‌تواند وارد شود. همیشه حداقل یک مدیر فعال باید باقی بماند.
+        نکته‌ها: غیرفعال‌سازی کاربر هیچ داده‌ای حذف نمی‌کند. حذف کاربر دارای داده «حذف نرم» است — رکوردهای ثبت‌شده او با نام خودش حفظ می‌شوند و از بخش «کاربران حذف‌شده» قابل بازگشت است؛ حذف کامل فقط برای کاربران بدون هیچ داده ثبت‌شده انجام می‌شود. نام کاربری کاربر حذف‌شده برای حفظ یکپارچگی تاریخچه آزاد نمی‌شود. کاربر غیرفعال نمی‌تواند وارد شود و همیشه حداقل یک مدیر فعال باید باقی بماند.
       </p>
     </div>
   )

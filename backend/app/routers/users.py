@@ -1,6 +1,7 @@
 """مدیریت کاربران توسط منیجر: تعریف کاربر و **مدیر سامانه جدید**، ویرایش، غیرفعال‌سازی و حذف —
-غیرفعال‌سازی هیچ داده‌ای حذف نمی‌کند و حذف فیزیکی فقط برای کاربرِ بدون هیچ داده ثبت‌شده مجاز است."""
-from fastapi import APIRouter, Depends, HTTPException
+حذف کاربر دارای داده «حذف نرم» است: حساب از فهرست‌ها و ورود خارج می‌شود ولی همه رکوردهای
+ثبت‌شده او (درخواست‌ها، اقدام‌ها، پیام‌ها، امتیازها) با نام خودش حفظ می‌مانند و قابل بازگشت است."""
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from ..auth import hash_password, require_sections
@@ -25,8 +26,7 @@ def _active_managers(db: Session) -> int:
 
 
 def _has_any_data(db: Session, target: User) -> bool:
-    """آیا کاربر اثری در داده‌های سامانه دارد؟ چنین کاربری حذف نمی‌شود تا درخواست‌ها،
-    اقدام‌ها، پیام‌ها و امتیازهای او در تاریخچه با نام خودش حفظ بمانند"""
+    """آیا کاربر اثری در داده‌های سامانه دارد؟ چنین کاربری به‌جای حذف کامل، حذف نرم می‌شود"""
     return (
         db.query(WorkRequest).filter(WorkRequest.created_by == target.id).first() is not None
         or db.query(StageLog).filter(StageLog.actor_id == target.id).first() is not None
@@ -37,10 +37,26 @@ def _has_any_data(db: Session, target: User) -> bool:
     )
 
 
+def _data_counts(db: Session, target: User) -> dict:
+    """آمار رکوردهای ثبت‌شده کاربر — در پاسخ حذف نرم نمایش داده می‌شود"""
+    return {
+        "requests": db.query(WorkRequest).filter(WorkRequest.created_by == target.id).count(),
+        "logs": db.query(StageLog).filter(StageLog.actor_id == target.id).count(),
+        "messages": db.query(Message).filter(Message.sender_id == target.id).count(),
+        "scores": db.query(StageScore).filter(StageScore.rated_by == target.id).count(),
+    }
+
+
 @router.get("", response_model=list[UserOut])
 def list_users(user: User = Depends(require_sections()), db: Session = Depends(get_db)):
-    """فهرست همه کاربران همراه با نقش و بخش‌های مجاز — فقط منیجر"""
-    return db.query(User).order_by(User.id).all()
+    """فهرست کاربران فعال حاضر (بدون حذف‌شده‌ها) همراه با نقش و بخش‌های مجاز — فقط منیجر"""
+    return db.query(User).filter(User.is_deleted.is_(False)).order_by(User.id).all()
+
+
+@router.get("/deleted", response_model=list[UserOut])
+def list_deleted_users(user: User = Depends(require_sections()), db: Session = Depends(get_db)):
+    """فهرست کاربران حذف‌شده (حذف نرم) — رکوردهای آن‌ها با نامشان در سامانه حفظ شده؛ فقط منیجر"""
+    return db.query(User).filter(User.is_deleted.is_(True)).order_by(User.id).all()
 
 
 @router.post("", response_model=UserOut, status_code=201)
@@ -49,7 +65,10 @@ def create_user(body: UserCreate, user: User = Depends(require_sections()), db: 
     if body.role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="نقش فقط می‌تواند user یا manager باشد")
     if db.query(User).filter(User.username == body.username).first():
-        raise HTTPException(status_code=400, detail="این نام کاربری قبلاً ثبت شده است")
+        raise HTTPException(
+            status_code=400,
+            detail="این نام کاربری قبلاً ثبت شده است (نام کاربری کاربران حذف‌شده هم برای حفظ یکپارچگی تاریخچه آزاد نمی‌شود)",
+        )
     is_manager = body.role == "manager"
     target = User(
         username=body.username,
@@ -77,6 +96,9 @@ def update_user(
     """ویرایش نام/رمز/تماس/بخش‌ها، تغییر نقش (user ↔ manager) و فعال/غیرفعال کردن — فقط منیجر؛
     نقش و وضعیت حساب خودتان تغییر نمی‌کند و همیشه حداقل یک مدیر فعال باید باقی بماند"""
     target = _get_user(db, uid)
+    # کاربر حذف‌شده فقط با اندپوینت بازیابی فعال می‌شود
+    if target.is_deleted and body.is_active is True:
+        raise HTTPException(status_code=400, detail="این کاربر حذف شده است؛ از اندپوینت بازیابی (restore) استفاده کنید")
     # تغییر نقش — نقش خودتان قابل تغییر نیست (قفل شدن آخرین مدیر)
     if body.role is not None and body.role != target.role.value:
         if body.role not in VALID_ROLES:
@@ -109,19 +131,36 @@ def update_user(
     return target
 
 
-@router.delete("/{uid}", status_code=204)
+@router.delete("/{uid}")
 def delete_user(uid: int, user: User = Depends(require_sections()), db: Session = Depends(get_db)):
-    """حذف کاربر — فقط برای کاربرِ بدون هیچ داده ثبت‌شده؛ کاربر دارای داده باید غیرفعال شود تا
-    درخواست‌ها، اقدام‌ها، پیام‌ها و امتیازهایش با نام خودش در سامانه حفظ بمانند"""
+    """حذف کاربر — کاربرِ بدون داده به‌طور کامل حذف می‌شود (204)؛ کاربر دارای داده «حذف نرم» می‌شود:
+    حساب از فهرست کاربران، گیرندگان پیام و ورود خارج می‌شود ولی همه رکوردهای ثبت‌شده او با نام
+    خودش در سامانه حفظ می‌مانند و با اندپوینت بازیابی قابل بازگشت است"""
     target = _get_user(db, uid)
     if target.id == user.id:
         raise HTTPException(status_code=400, detail="نمی‌توانید حساب خودتان را حذف کنید")
     if target.role == Role.manager and _active_managers(db) <= 1:
         raise HTTPException(status_code=400, detail="حداقل یک مدیر فعال باید در سامانه باقی بماند")
-    if _has_any_data(db, target):
-        raise HTTPException(
-            status_code=400,
-            detail="این کاربر داده ثبت‌شده در سامانه دارد؛ برای حفظ اطلاعات، به‌جای حذف، حساب را غیرفعال کنید",
-        )
-    db.delete(target)
+    if not _has_any_data(db, target):
+        db.delete(target)
+        db.commit()
+        return Response(status_code=204)
+    # حذف نرم — رکوردهای کاربر با نام او حفظ می‌شوند
+    preserved = _data_counts(db, target)
+    target.is_deleted = True
+    target.is_active = False
     db.commit()
+    return {"soft_deleted": True, "username": target.username, "preserved": preserved}
+
+
+@router.post("/{uid}/restore", response_model=UserOut)
+def restore_user(uid: int, user: User = Depends(require_sections()), db: Session = Depends(get_db)):
+    """بازگرداندن کاربر حذف‌شده (حذف نرم) به حالت فعال — فقط منیجر"""
+    target = _get_user(db, uid)
+    if not target.is_deleted:
+        raise HTTPException(status_code=400, detail="این کاربر حذف نشده است")
+    target.is_deleted = False
+    target.is_active = True
+    db.commit()
+    db.refresh(target)
+    return target
