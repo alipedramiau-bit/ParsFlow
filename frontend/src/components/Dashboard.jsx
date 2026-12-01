@@ -28,6 +28,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
+  const [showSectionReport, setShowSectionReport] = useState(false)
 
   useEffect(() => {
     api('/requests')
@@ -72,12 +73,19 @@ export default function Dashboard({ user, onOpen, onNew }) {
           <h1>داشبورد</h1>
           <p className="muted">{subtitle}</p>
         </div>
-        {canCreate && (
-          <button className="btn primary" onClick={onNew}>
-            + ثبت درخواست جدید
+        <div className="headbtns">
+          <button className="btn" onClick={() => setShowSectionReport((v) => !v)}>
+            {showSectionReport ? 'بستن گزارش باکس' : '📋 گزارش باکس من'}
           </button>
-        )}
+          {canCreate && (
+            <button className="btn primary" onClick={onNew}>
+              + ثبت درخواست جدید
+            </button>
+          )}
+        </div>
       </div>
+
+      {showSectionReport && <SectionReport />}
 
       <div className="stats">
         <div className="statcard">
@@ -122,7 +130,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
           <table className="grid">
             <thead>
               <tr>
-                <th>#</th>
+                <th>شماره</th>
                 <th>عنوان پروژه</th>
                 <th>سازمان</th>
                 <th>اولویت</th>
@@ -136,7 +144,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
             <tbody>
               {visible.map((r) => (
                 <tr key={r.id} onClick={() => onOpen(r.id)}>
-                  <td>{r.id.toLocaleString('fa-IR')}</td>
+                  <td>{r.code ? r.code.toLocaleString('fa-IR') : '—'}</td>
                   <td className="strong">{r.title}</td>
                   <td>{r.org_name}</td>
                   <td>
@@ -164,5 +172,78 @@ export default function Dashboard({ user, onOpen, onNew }) {
         </div>
       )}
     </>
+  )
+}
+
+/** گزارش باکس بخش‌ها — با یک دکمه در داشبورد: درخواست‌هایی که الان در صف هر بخش است
+ * و درخواست‌هایی که به باکس آمده و به مرحله بعد ارسال شده است */
+function SectionReport() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api('/reports/section')
+      .then(setData)
+      .catch((e) => setError(e.message))
+  }, [])
+
+  if (error) return <div className="alert error">{error}</div>
+  if (!data) return <div className="boot">در حال تهیه گزارش باکس…</div>
+
+  return (
+    <div className="card sectionreport">
+      <p className="muted small">گزارش باکس هر بخش: «در باکس» یعنی درخواست اکنون منتظر اقدام این بخش است؛ «ارسال‌شده» یعنی به این باکس آمده بود و به مرحله بعد ارسال شده است.</p>
+      {data.sections.map((sec) => (
+        <div key={sec.section} className="secbox">
+          <h3>
+            {sec.section_label}
+            <span className="seccounts">
+              {sec.queue.length.toLocaleString('fa-IR')} در باکس — {sec.sent.length.toLocaleString('fa-IR')} ارسال‌شده
+            </span>
+          </h3>
+          {sec.queue.length === 0 && sec.sent.length === 0 ? (
+            <p className="muted small">هنوز درخواستی به این باکس نرسیده است.</p>
+          ) : (
+            <div className="tablewrap">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th>شماره</th>
+                    <th>عنوان</th>
+                    <th>سازمان</th>
+                    <th>وضعیت فعلی</th>
+                    <th>برچسب</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sec.queue.map((r) => (
+                    <tr key={'q' + r.id}>
+                      <td>{r.code ? r.code.toLocaleString('fa-IR') : '—'}</td>
+                      <td className="strong">{r.title}</td>
+                      <td>{r.org_name}</td>
+                      <td>{r.status_label}</td>
+                      <td>
+                        <span className="tag-in">در باکس</span>
+                      </td>
+                    </tr>
+                  ))}
+                  {sec.sent.map((r) => (
+                    <tr key={'s' + r.id}>
+                      <td>{r.code ? r.code.toLocaleString('fa-IR') : '—'}</td>
+                      <td className="strong">{r.title}</td>
+                      <td>{r.org_name}</td>
+                      <td>{r.status_label}</td>
+                      <td>
+                        <span className="tag-sent">ارسال‌شده</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }

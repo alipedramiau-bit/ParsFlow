@@ -67,8 +67,9 @@ def _utcnow_naive() -> datetime:
 
 
 def _visible_requests(user: User, db: Session) -> list[WorkRequest]:
-    """همان دامنه دسترسی فهرست درخواست‌ها: منیجر همه، بقیه ساخته‌های خود + صف بخش‌های مجاز."""
-    query = db.query(WorkRequest)
+    """همان دامنه دسترسی فهرست درخواست‌ها: منیجر همه، بقیه ساخته‌های خود + صف بخش‌های مجاز؛
+    درخواست‌های حذف‌شده (سطل منیجر) از گزارش‌ها کنار گذاشته می‌شوند."""
+    query = db.query(WorkRequest).filter(WorkRequest.deleted_at.is_(None))
     if user.role != Role.manager:
         conds = [WorkRequest.created_by == user.id]
         for sec, st in SECTION_TO_STATUS.items():
@@ -76,6 +77,59 @@ def _visible_requests(user: User, db: Session) -> list[WorkRequest]:
                 conds.append(WorkRequest.status == st)
         query = query.filter(or_(*conds))
     return query.order_by(WorkRequest.id).all()
+
+
+@router.get("/section")
+def section_report(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """گزارش باکس هر بخش — با یک دکمه در داشبورد: درخواست‌هایی که اکنون در صف بخش‌های کاربر
+    هستند (آمده) و درخواست‌هایی که به باکس آمده و به مرحله بعد ارسال شده‌اند؛ منیجر گزارش همه بخش‌ها را می‌بیند"""
+    if user.role == Role.manager:
+        sections = [Section.initial, Section.sales, Section.warehouse, Section.technical, Section.finance, Section.final]
+    else:
+        # sections در دیتابیس به‌صورت رشته ذخیره می‌شود — به Enum تبدیل می‌شود
+        raw = [s for s in (user.sections or []) if s == Section.initial.value or s in SECTION_TO_STATUS]
+        sections = [Section(s) if not isinstance(s, Section) else s for s in raw]
+
+    def mini(r: WorkRequest) -> dict:
+        return {
+            "id": r.id,
+            "code": r.code,
+            "title": r.title,
+            "org_name": r.org_name,
+            "status": r.status.value,
+            "status_label": STATUS_FA[r.status],
+            "priority": r.priority.value,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+        }
+
+    out = []
+    for sec in sections:
+        st_ = Status.initial if sec == Section.initial else SECTION_TO_STATUS[sec]
+        queue = (
+            db.query(WorkRequest)
+            .filter(WorkRequest.deleted_at.is_(None), WorkRequest.status == st_)
+            .order_by(WorkRequest.updated_at.desc())
+            .all()
+        )
+        sent = (
+            db.query(WorkRequest)
+            .filter(WorkRequest.deleted_at.is_(None), WorkRequest.status != st_)
+            .join(StageLog, StageLog.request_id == WorkRequest.id)
+            .filter(StageLog.to_status == st_)
+            .distinct()
+            .order_by(WorkRequest.updated_at.desc())
+            .all()
+        )
+        out.append(
+            {
+                "section": sec.value,
+                "section_label": SECTION_FA[sec],
+                "queue": [mini(r) for r in queue],
+                "sent": [mini(r) for r in sent],
+            }
+        )
+    return {"sections": out}
 
 
 def _avg(values: list[float]) -> float | None:
@@ -180,6 +234,7 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
     writer = csv.writer(buf)
     writer.writerow(
         [
+            "شماره",
             "شناسه",
             "عنوان",
             "سازمان",
@@ -196,6 +251,7 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
         stuck_days = round((now - group[-1].created_at).total_seconds() / 86400, 1) if group else 0.0
         writer.writerow(
             [
+                r.code if r.code is not None else "",
                 r.id,
                 r.title,
                 r.org_name,
@@ -241,6 +297,8 @@ def score_analysis(user: User = Depends(get_current_user), db: Session = Depends
     _require_manager(user)
     scores = (
         db.query(StageScore)
+        .join(WorkRequest, StageScore.request_id == WorkRequest.id)
+        .filter(WorkRequest.deleted_at.is_(None))  # امتیاز درخواست‌های حذف‌شده در تحلیل نمی‌آید
         .options(selectinload(StageScore.rater), selectinload(StageScore.request))
         .order_by(StageScore.id)
         .all()
@@ -307,6 +365,8 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
     _require_manager(user)
     scores = (
         db.query(StageScore)
+        .join(WorkRequest, StageScore.request_id == WorkRequest.id)
+        .filter(WorkRequest.deleted_at.is_(None))
         .options(selectinload(StageScore.rater), selectinload(StageScore.request))
         .order_by(StageScore.request_id, StageScore.id)
         .all()

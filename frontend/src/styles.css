@@ -1563,3 +1563,59 @@ button.sschip.opt.sel {
   width: 100%;
   margin-bottom: 8px;
 }
+
+/* ---------- نسخه ۱٫۷٫۰: شماره درخواست، سطل حذف‌شده‌ها، گزارش باکس، نشست ۱۵ دقیقه‌ای ---------- */
+.alert.notice {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+.steptime {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.headbtns {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.headdanger {
+  margin-left: 10px;
+}
+.sectionreport .secbox {
+  border-top: 1px solid #e2e8f0;
+  padding: 10px 0;
+}
+.sectionreport .secbox:first-of-type {
+  border-top: none;
+}
+.sectionreport h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: baseline;
+  margin: 6px 0 10px;
+}
+.seccounts {
+  font-size: 0.8rem;
+  color: #64748b;
+  font-weight: 600;
+}
+.tag-in,
+.tag-sent {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.tag-in {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.tag-sent {
+  background: #dcfce7;
+  color: #15803d;
+}

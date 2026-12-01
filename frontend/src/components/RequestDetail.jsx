@@ -216,6 +216,25 @@ export default function RequestDetail({ user, id, onBack }) {
   }
 
   const stageIdx = STAGES.indexOf(req.status)
+  // زمان ورود به هر مرحله — اولین لاگی که مقصدش آن مرحله است (تاریخ و ساعت روی نوار مراحل)
+  const stageEnter = {}
+  req.logs.forEach((l) => {
+    if (l.to_status && stageEnter[l.to_status] === undefined) stageEnter[l.to_status] = l.created_at
+  })
+
+  // حذف نرم درخواست — فقط منیجر؛ به سطل درخواست‌های حذف‌شده می‌رود
+  async function deleteRequest() {
+    if (!window.confirm('این درخواست به سطل «درخواست‌های حذف‌شده» می‌رود و می‌توان آن را بازیابی کرد. حذف شود؟')) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/requests/${id}`, { method: 'DELETE' })
+      onBack()
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    }
+  }
   const isCurrent = (section, status) => req.status === status && hasSection(user, section)
 
   // دراپ‌داون «انتقال به مرحله»: همه بخش‌ها به‌جز مرحله فعلی — پیش‌فرض: مرحله بعدی
@@ -253,8 +272,16 @@ export default function RequestDetail({ user, id, onBack }) {
           </button>
           <h1>{req.title}</h1>
           <p className="muted">
-            درخواست #{req.id.toLocaleString('fa-IR')} — سازمان: {req.org_name}
+            درخواست شماره <strong className="ltr">{req.code ? req.code.toLocaleString('fa-IR') : '—'}</strong> (شناسه سیستمی{' '}
+            {req.id.toLocaleString('fa-IR')}) — سازمان: {req.org_name}
           </p>
+        </div>
+        <div className="headdanger">
+          {isManager && (
+            <button className="btn danger" onClick={deleteRequest} disabled={busy}>
+              🗑 حذف درخواست
+            </button>
+          )}
         </div>
         <span className="badge big" style={{ background: STATUS_COLORS[req.status] }}>
           {STATUS_LABELS[req.status]}
@@ -281,13 +308,14 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* نوار بخش‌های چرخه کار */}
+      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تاریخ و ساعت ورود درخواست به آن بخش */}
       {stageIdx >= 0 ? (
         <div className="stepper card">
           {STAGES.map((s, i) => (
             <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
               <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
               <div className="steplabel">{STAGE_SHORT[s]}</div>
+              <div className="steptime">{stageEnter[s] ? fmtDate(stageEnter[s]) : '—'}</div>
               <div className="connector" />
             </div>
           ))}

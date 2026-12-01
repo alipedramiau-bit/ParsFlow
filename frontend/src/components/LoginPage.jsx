@@ -1,18 +1,7 @@
 import { useState } from 'react'
 import { api, setToken } from '../api'
 
-const DEMO_ACCOUNTS = [
-  { username: 'manager', password: 'WparsA', label: 'منیجر سامانه', name: 'مدیریت کاربران' },
-  { username: 'requester', password: '123456', label: 'درخواست اولیه', name: 'رضا محمدی' },
-  { username: 'sales', password: '123456', label: 'دپارتمان فروش', name: 'نازگل هدایتی' },
-  { username: 'warehouse', password: '123456', label: 'دپارتمان انبار', name: 'علی اکبری' },
-  { username: 'technical', password: '123456', label: 'دپارتمان فنی', name: 'سمیرا کریمی' },
-  { username: 'finance', password: '123456', label: 'دپارتمان مالی', name: 'محسن رضایی' },
-  { username: 'approver', password: '123456', label: 'تائید نهایی', name: 'مریم صادقی' },
-  { username: 'multitask', password: '123456', label: 'کاربر چندبخشی', name: 'فروش + مالی' },
-]
-
-export default function LoginPage({ onLogin }) {
+export default function LoginPage({ onLogin, notice }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -54,6 +43,7 @@ export default function LoginPage({ onLogin }) {
 
       <div className="logincard">
         <h2>ورود به سامانه</h2>
+        {notice && <div className="alert notice">{notice}</div>}
         {error && <div className="alert error">{error}</div>}
         <form onSubmit={submit}>
           <label>نام کاربری</label>
@@ -64,27 +54,6 @@ export default function LoginPage({ onLogin }) {
             {busy ? 'در حال ورود…' : 'ورود'}
           </button>
         </form>
-
-        <div className="demo">
-          <h3>حساب‌های نمونه (برای کلیک، فرم پر می‌شود)</h3>
-          <div className="demogrid">
-            {DEMO_ACCOUNTS.map((a) => (
-              <button
-                key={a.username}
-                type="button"
-                className="demobtn"
-                onClick={() => {
-                  setUsername(a.username)
-                  setPassword(a.password)
-                }}
-              >
-                <span className="drole">{a.label}</span>
-                <span className="dname">{a.name}</span>
-                <span className="duser">{a.username} / {a.password}</span>
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   )

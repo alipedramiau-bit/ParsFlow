@@ -5,7 +5,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent  # پوشه backend/
 
 # نسخه جاری سامانه — در /api/health و متادیتای نسخه پشتیبان ثبت می‌شود
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.7.0"
 
 # پوشه نسخه‌های پشتیبان (پشتیبان خودکار پیش از بازیابی هم همین‌جا ذخیره می‌شود)
 BACKUP_DIR = BASE_DIR / "backups"
@@ -14,7 +14,8 @@ BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 # کلید امضای JWT — در محیط واقعی از متغیر محیطی تنظیم شود
 SECRET_KEY = os.getenv("WPARSA_SECRET", "wparsa-dev-secret-change-in-production")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("WPARSA_TOKEN_MINUTES", "720"))
+# عمر نشست: هر کاربر پس از ۱۵ دقیقه به‌صورت خودکار بیرون می‌افتد (توکن منقضی می‌شود)
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("WPARSA_TOKEN_MINUTES", "15"))
 
 DATABASE_URL = os.getenv("WPARSA_DB", f"sqlite:///{BASE_DIR / 'wparsa.db'}")
 

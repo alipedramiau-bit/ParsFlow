@@ -6,7 +6,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
@@ -14,6 +14,7 @@ from ..database import get_db
 from ..models import Attachment, Priority, Role, Section, StageLog, StageScore, Status, User, WorkRequest, utcnow
 from ..schemas import (
     AttachmentOut,
+    DeletedOut,
     FinanceIn,
     FinalIn,
     RejectIn,
@@ -69,10 +70,12 @@ def _resolve_target(to_stage: Section | None, current: Section, default: Status)
     return CYCLE_TARGETS[to_stage]
 
 
-def _get_request(db: Session, rid: int) -> WorkRequest:
+def _get_request(db: Session, rid: int, allow_deleted: bool = False) -> WorkRequest:
     req = db.get(WorkRequest, rid)
     if not req:
         raise HTTPException(status_code=404, detail="درخواست یافت نشد")
+    if not allow_deleted and req.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="این درخواست حذف شده است")
     return req
 
 
@@ -166,6 +169,8 @@ def create_request(
         created_by=user.id,
     )
     db.add(req)
+    db.flush()  # تا شناسه درخواست برای شماره‌گذاری ۶ رقمی مشخص شود
+    req.code = 100000 + req.id - 1  # نخستین درخواست ۱۰۰۰۰۰، بعدی‌ها پشت سر هم
     db.commit()
     db.refresh(req)
     _save_files(db, req, files, user)
@@ -181,11 +186,10 @@ def list_requests(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """فهرست درخواست‌ها: منیجر همه، دیگران درخواست‌های خود + صف بخش‌هایی که به آن‌ها دسترسی دارند"""
-    query = db.query(WorkRequest).order_by(WorkRequest.updated_at.desc())
-    if user.role == Role.manager:
-        pass
-    else:
+    """فهرست درخواست‌ها: منیجر همه، دیگران درخواست‌های خود + صف بخش‌هایی که به آن‌ها دسترسی دارند؛
+    درخواست‌های حذف‌شده از همه فهرست‌ها کنار گذاشته می‌شوند (فقط در سطل منیجر)"""
+    query = db.query(WorkRequest).filter(WorkRequest.deleted_at.is_(None)).order_by(WorkRequest.updated_at.desc())
+    if user.role != Role.manager:
         conditions = [WorkRequest.created_by == user.id]
         for section, st in SECTION_TO_STATUS.items():
             if user.has_section(section):
@@ -198,10 +202,53 @@ def list_requests(
     return query.all()
 
 
+@router.get("/deleted", response_model=list[DeletedOut])
+def deleted_requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """سطل درخواست‌های حذف‌شده — فقط منیجر؛ با «بازیابی» درخواست به چرخه کار برمی‌گردد"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="سطل درخواست‌های حذف‌شده فقط برای منیجر است")
+    return (
+        db.query(WorkRequest)
+        .options(selectinload(WorkRequest.deleted_by))
+        .filter(WorkRequest.deleted_at.isnot(None))
+        .order_by(WorkRequest.deleted_at.desc())
+        .all()
+    )
+
+
 @router.get("/{rid}", response_model=RequestOut)
 def get_request(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     req = _get_request(db, rid)
     _ensure_can_view(user, req)
+    return req
+
+
+@router.delete("/{rid}")
+def delete_request(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """حذف نرم درخواست — فقط منیجر؛ درخواست به سطل «درخواست‌های حذف‌شده» می‌رود و قابل بازیابی است"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="حذف درخواست فقط توسط منیجر امکان‌پذیر است")
+    req = _get_request(db, rid, allow_deleted=True)
+    if req.deleted_at is not None:
+        raise HTTPException(status_code=400, detail="این درخواست قبلاً حذف شده است")
+    req.deleted_at = utcnow()
+    req.deleted_by_id = user.id
+    db.commit()
+    return {"ok": True, "message": "درخواست حذف شد — در بخش «درخواست‌های حذف‌شده» قابل بازیابی است"}
+
+
+@router.post("/{rid}/restore", response_model=RequestOut)
+def restore_request(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """بازیابی درخواست حذف‌شده از سطل — فقط منیجر"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="بازیابی درخواست فقط توسط منیجر امکان‌پذیر است")
+    req = _get_request(db, rid, allow_deleted=True)
+    if req.deleted_at is None:
+        raise HTTPException(status_code=400, detail="این درخواست حذف نشده است")
+    req.deleted_at = None
+    req.deleted_by_id = None
+    db.commit()
+    db.refresh(req)
     return req
 
 

@@ -24,6 +24,7 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
       if (typeof j.detail === 'string') detail = j.detail
       else if (Array.isArray(j.detail)) detail = j.detail.map((e) => e.msg || '').join(' | ')
     } catch {}
+    if (res.status === 401) window.dispatchEvent(new CustomEvent('wparsa:session-expired'))
     const err = new Error(detail)
     err.status = res.status
     throw err

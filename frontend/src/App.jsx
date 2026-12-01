@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, getToken, setToken, clearToken } from './api'
+import { api, getToken, clearToken } from './api'
 import { ROLE_LABELS, SECTION_SHORT } from './labels'
 import LoginPage from './components/LoginPage'
 import Dashboard from './components/Dashboard'
@@ -8,12 +8,33 @@ import RequestDetail from './components/RequestDetail'
 import UserManagement from './components/UserManagement'
 import ReportsPage from './components/ReportsPage'
 import MessagesPage from './components/MessagesPage'
+import TrashPage from './components/TrashPage'
+
+// طول نشست هر کاربر: پس از این مهلت خروج خودکار انجام می‌شود (بک‌اند هم توکن را منقضی می‌کند)
+const SESSION_MINUTES = 15
+const SESSION_MS = SESSION_MINUTES * 60 * 1000
 
 export default function App() {
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(true)
   const [view, setView] = useState({ name: 'dashboard' })
   const [unread, setUnread] = useState(0)
+  const [sessionNotice, setSessionNotice] = useState('')
+
+  // خروج با پیام روی صفحه ورود
+  function endSession(notice) {
+    clearToken()
+    setUser(null)
+    setView({ name: 'dashboard' })
+    setSessionNotice(notice || '')
+  }
+
+  // انقضای توکن از سمت سرور (401) — رویداد از api.js می‌آید
+  useEffect(() => {
+    const onExpired = () => endSession('نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید')
+    window.addEventListener('wparsa:session-expired', onExpired)
+    return () => window.removeEventListener('wparsa:session-expired', onExpired)
+  }, [])
 
   useEffect(() => {
     if (!getToken()) {
@@ -21,10 +42,25 @@ export default function App() {
       return
     }
     api('/auth/me')
-      .then(setUser)
+      .then((u) => {
+        localStorage.setItem('wparsa_login_at', String(Date.now()))
+        setUser(u)
+      })
       .catch(() => clearToken())
       .finally(() => setBooting(false))
   }, [])
+
+  // تایمر خروج خودکار پس از ۱۵ دقیقه از ورود
+  useEffect(() => {
+    if (!user) return
+    const iv = setInterval(() => {
+      const loginAt = Number(localStorage.getItem('wparsa_login_at') || 0)
+      if (loginAt && Date.now() - loginAt >= SESSION_MS) {
+        endSession(`به دلیل پایان مهلت ${SESSION_MINUTES.toLocaleString('fa-IR')} دقیقه‌ای نشست، از سامانه خارج شدید — لطفاً دوباره وارد شوید`)
+      }
+    }, 15000)
+    return () => clearInterval(iv)
+  }, [user])
 
   // باج پیام‌های خوانده‌نشده — با هر تغییر نما و هر ۳۰ ثانیه تازه می‌شود
   useEffect(() => {
@@ -44,8 +80,10 @@ export default function App() {
   if (!user)
     return (
       <LoginPage
+        notice={sessionNotice}
         onLogin={(u) => {
           // توکن در LoginPage ذخیره شده است
+          localStorage.setItem('wparsa_login_at', String(Date.now()))
           setUser(u)
           setView({ name: 'dashboard' })
         }}
@@ -74,6 +112,8 @@ export default function App() {
     page = <RequestDetail user={user} id={view.id} onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'users')
     page = <UserManagement user={user} onBack={() => setView({ name: 'dashboard' })} />
+  else if (view.name === 'trash')
+    page = <TrashPage onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'reports')
     page = <ReportsPage user={user} onOpen={(id) => setView({ name: 'detail', id })} />
   else if (view.name === 'messages')
@@ -105,6 +145,11 @@ export default function App() {
               مدیریت کاربران
             </button>
           )}
+          {isManager && (
+            <button className={view.name === 'trash' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'trash' })}>
+              🗑 حذف‌شده‌ها
+            </button>
+          )}
           {canCreate && (
             <button className={view.name === 'new' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'new' })}>
               + درخواست جدید
@@ -121,11 +166,7 @@ export default function App() {
           </div>
           <button
             className="logout"
-            onClick={() => {
-              clearToken()
-              setUser(null)
-              setView({ name: 'dashboard' })
-            }}
+            onClick={() => endSession('')}
           >
             خروج
           </button>

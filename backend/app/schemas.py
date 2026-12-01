@@ -79,6 +79,7 @@ class RequestBrief(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    code: Optional[int] = None  # شماره ۶ رقمی یکتای درخواست (از ۱۰۰۰۰۰) — رکوردهای بسیار قدیمی ممکن است null باشند
     title: str
     org_name: str
     priority: Priority
@@ -87,6 +88,21 @@ class RequestBrief(BaseModel):
     created_at: datetime
     updated_at: datetime
     creator: Optional[UserOut] = None  # اگر ثبت‌کننده از نسخه‌های قدیمی حذف شده باشد null است — «کاربر حذف‌شده»
+
+
+class DeletedOut(BaseModel):
+    """ردیف سطل درخواست‌های حذف‌شده — فقط منیجر؛ با بازیابی به چرخه کار برمی‌گردد"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: Optional[int] = None
+    title: str
+    org_name: str
+    status: Status
+    created_at: datetime
+    deleted_at: datetime
+    deleted_by: Optional[UserOut] = None
 
 
 class RequestOut(RequestBrief):

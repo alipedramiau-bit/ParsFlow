@@ -123,6 +123,13 @@ async def lifespan(app: FastAPI):
             count = seed_demo_requests(db)
             db.commit()
             print(f"{count} درخواست نمونه ساخته شد — یک رکورد برای هر مرحله چرخه کار")
+        # شماره‌گذاری ۶ رقمی درخواست‌های قدیمی فاقد کد (فرمول ثابت: ۱۰۰۰۰۰ + id - ۱)
+        missing = db.query(WorkRequest).filter(WorkRequest.code.is_(None)).all()
+        for r in missing:
+            r.code = 100000 + r.id - 1
+        if missing:
+            db.commit()
+            print(f"{len(missing)} درخواست قدیمی شماره‌گذاری شد (از ۱۰۰۰۰۰)")
         if db.query(Message).count() == 0:
             count = seed_demo_messages(db)
             db.commit()
