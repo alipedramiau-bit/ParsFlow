@@ -136,6 +136,13 @@ async def restore_backup(file: UploadFile = File(...), user=Depends(get_current_
     engine.dispose()
     os.replace(tmp, _db_path())
     Base.metadata.create_all(bind=engine)  # جدول‌های جدید نسخه‌های بعدی را هم می‌سازد (سازگار رو به جلو)
+    # سازگاری دیتابیس بازیابی‌شده از نسخه‌های قدیمی‌تر: ستون‌های مدلِ نسخه جاری به جدول‌های
+    # موجود اضافه می‌شود (create_all جدول موجود را تغییر نمی‌دهد) و درخواست‌های فاقد شماره،
+    # شماره ۶ رقمی می‌گیرند — وگرنه همه کوئری‌های نسخه جدید با «no such column» می‌شکند
+    from ..main import _backfill_request_codes, _migrate_additive
+
+    _migrate_additive()
+    _backfill_request_codes()
 
     # جایگزینی ضمیمه‌ها — فقط مسیرهای امن درون پوشه uploads
     for child in UPLOAD_DIR.iterdir():
