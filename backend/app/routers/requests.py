@@ -1,6 +1,7 @@
 """روتر اصلی چرخه کار: ثبت درخواست و عبور از بخش‌ها — کاربرِ هر مرحله مقصد را انتخاب می‌کند
 (پیش‌فرض: مرحله بعدی؛ با to_stage می‌توان چند مرحله جلو پرید یا به مرحله قبل بازگشت)"""
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import List
 
@@ -11,9 +12,12 @@ from sqlalchemy.orm import Session, selectinload
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, Section, StageLog, StageScore, Status, User, WorkRequest, utcnow
+from ..models import Attachment, Priority, Role, Section, StageDeadline, StageLog, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
 from ..schemas import (
     AttachmentOut,
+    DeadlineNote,
+    DeadlineOut,
+    DeadlineSet,
     DeletedOut,
     FinanceIn,
     FinalIn,
@@ -52,6 +56,26 @@ SECTION_TO_STATUS = {
 
 # مقصدهای مجاز چرخه کار: هر شش بخش (کلید = مقدار فیلد to_stage در API)
 CYCLE_TARGETS = {Section.initial: Status.initial, **SECTION_TO_STATUS}
+
+# نگاشت وضعیت درخواست به بخش چرخه کار — برای یافتن ضرب‌الاجل مرحله جاری و شروع خودکار تایمرها
+STATUS_TO_SECTION = {
+    Status.initial: Section.initial,
+    Status.sales: Section.sales,
+    Status.warehouse: Section.warehouse,
+    Status.technical: Section.technical,
+    Status.finance: Section.finance,
+    Status.final_approval: Section.final,
+}
+
+# برچسب فارسی بخش‌ها برای متن لاگ‌های ضرب‌الاجل
+SECTION_FA = {
+    Section.initial: "درخواست اولیه",
+    Section.sales: "فروش",
+    Section.warehouse: "انبار",
+    Section.technical: "فنی",
+    Section.finance: "مالی",
+    Section.final: "تائید نهایی",
+}
 
 
 def _resolve_target(to_stage: Section | None, current: Section, default: Status) -> Status:
@@ -116,6 +140,31 @@ def _log(
             note=note or "",
         )
     )
+    _start_stage_deadlines(db, req.id, to_status)
+
+
+def _start_stage_deadlines(db: Session, request_id: int, to_status: Status) -> None:
+    """شروع خودکار تایمر ضرب‌الاجلِ مرحله‌ای که درخواست تازه به آن رسیده است —
+    ضرب‌الاجل‌های پیش‌تعریف‌شده برای مراحل آینده (is_started=False) با ورود درخواست به آن مرحله
+    از همین لحظه شروع به شمارش می‌کنند؛ تایمرهای شروع‌شده دست‌نخورده می‌مانند"""
+    section = STATUS_TO_SECTION.get(to_status)
+    if section is None:
+        return
+    pending = (
+        db.query(StageDeadline)
+        .filter(
+            StageDeadline.request_id == request_id,
+            StageDeadline.stage == section,
+            StageDeadline.is_started.is_(False),
+        )
+        .first()
+    )
+    if pending is None:
+        return
+    now = naive_utcnow()
+    pending.is_started = True
+    pending.start_at = now
+    pending.deadline_at = now + timedelta(minutes=pending.duration_minutes)
 
 
 def _save_files(db: Session, req: WorkRequest, files: List[UploadFile], user: User) -> None:
@@ -188,7 +237,7 @@ def list_requests(
 ):
     """فهرست درخواست‌ها: منیجر همه، دیگران درخواست‌های خود + صف بخش‌هایی که به آن‌ها دسترسی دارند؛
     درخواست‌های حذف‌شده از همه فهرست‌ها کنار گذاشته می‌شوند (فقط در سطل منیجر)"""
-    query = db.query(WorkRequest).filter(WorkRequest.deleted_at.is_(None)).order_by(WorkRequest.updated_at.desc())
+    query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None)).order_by(WorkRequest.updated_at.desc())
     if user.role != Role.manager:
         conditions = [WorkRequest.created_by == user.id]
         for section, st in SECTION_TO_STATUS.items():
@@ -489,3 +538,160 @@ def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_curr
     db.commit()
     db.refresh(req)
     return req
+
+
+# ---------- ضرب‌الاجل مرحله‌ای با تایمر معکوس ----------
+# منیجر برای هر مرحله مدت (روز + ساعت) تعیین می‌کند؛ تایمر مراحل آینده با ورود درخواست به آن
+# مرحله خودکار شروع می‌شود و تایمر مرحله جاری بلافاصله. کاربران همان بخش (یا منیجر) می‌توانند
+# تایمر را با ثبت دلیل موقتاً متوقف و دوباره ادامه دهند — مدت توقف به پایان ضرب‌الاجل اضافه می‌شود.
+
+
+def _duration_text(days: int, hours: int) -> str:
+    parts = []
+    if days:
+        parts.append(f"{days} روز")
+    if hours:
+        parts.append(f"{hours} ساعت")
+    return " و ".join(parts)
+
+
+def _get_deadline(db: Session, rid: int, stage: Section) -> StageDeadline:
+    dl = db.query(StageDeadline).filter(StageDeadline.request_id == rid, StageDeadline.stage == stage).first()
+    if dl is None:
+        raise HTTPException(status_code=404, detail="برای این مرحله ضرب‌الاجلی تعیین نشده است")
+    return dl
+
+
+def _require_stage_access(user: User, stage: Section) -> None:
+    """توقف/ادامه تایمر: منیجر یا کاربرِ همان بخش چرخه کار"""
+    if user.role != Role.manager and not user.has_section(stage):
+        raise HTTPException(status_code=403, detail="توقف و ادامه تایمر فقط توسط کاربران همان بخش یا منیجر امکان‌پذیر است")
+
+
+@router.get("/{rid}/deadlines", response_model=list[DeadlineOut])
+def list_deadlines(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """همه ضرب‌الاجل‌های تعیین‌شده برای مراحل این درخواست با وضعیت لحظه‌ای تایمرها"""
+    req = _get_request(db, rid)
+    _ensure_can_view(user, req)
+    return db.query(StageDeadline).filter(StageDeadline.request_id == req.id).order_by(StageDeadline.id).all()
+
+
+@router.post("/{rid}/deadlines", response_model=DeadlineOut, status_code=201)
+def set_deadline(rid: int, body: DeadlineSet, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """تعیین/ویرایش ضرب‌الاجل یک مرحله بر حسب روز و ساعت — فقط منیجر؛
+    برای مرحله جاری تایمر بلافاصله شروع می‌شود و برای مراحل آینده با ورود درخواست به آن مرحله"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="تعیین ضرب‌الاجل فقط توسط منیجر امکان‌پذیر است")
+    req = _get_request(db, rid)
+    total = body.days * 1440 + body.hours * 60
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="مدت ضرب‌الاجل باید بیشتر از صفر باشد (روز یا ساعت را وارد کنید)")
+    now = naive_utcnow()
+    # مرحله جاری یا گذشته: شمارش از الان؛ مرحله آینده: با ورود درخواست به آن مرحله شروع می‌شود
+    stage_status = CYCLE_TARGETS[body.stage]
+    started = req.status == stage_status or any(l.to_status == stage_status for l in req.logs)
+    existing = db.query(StageDeadline).filter(StageDeadline.request_id == req.id, StageDeadline.stage == body.stage).first()
+    if existing:
+        dl = existing
+        dl.duration_minutes = total
+        dl.set_by = user.id
+        dl.updated_at = now
+    else:
+        dl = StageDeadline(request_id=req.id, stage=body.stage, duration_minutes=total, set_by=user.id)
+        db.add(dl)
+    dl.is_started = started
+    dl.start_at = now if started else None
+    dl.deadline_at = now + timedelta(minutes=total) if started else None
+    dl.is_paused = False
+    dl.paused_at = None
+    dl.paused_minutes = 0.0
+    prefix = "ویرایش ضرب‌الاجل" if existing else "تعیین ضرب‌الاجل"
+    note = f"{prefix} «{_duration_text(body.days, body.hours)}» برای مرحله «{SECTION_FA[body.stage]}»"
+    if not started:
+        note += " — با ورود درخواست به این مرحله شروع می‌شود"
+    if body.note.strip():
+        note += f" — {body.note.strip()}"
+    db.add(StageLog(request_id=req.id, action="deadline_set", to_status=stage_status, actor_id=user.id, note=note))
+    db.commit()
+    db.refresh(dl)
+    return dl
+
+
+@router.post("/{rid}/deadlines/{stage}/pause", response_model=DeadlineOut)
+def pause_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """توقف موقت تایمر ضرب‌الاجل توسط کاربران همان بخش (یا منیجر) — ثبت دلیل الزامی است؛
+    شمارش منجمد می‌شود و هنگام ادامه، مدت توقف به انتهای ضرب‌الاجل اضافه می‌شود"""
+    req = _get_request(db, rid)
+    _require_stage_access(user, stage)
+    dl = _get_deadline(db, req.id, stage)
+    if not dl.is_started:
+        raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")
+    if dl.is_paused:
+        raise HTTPException(status_code=400, detail="این تایمر از قبل متوقف است")
+    dl.is_paused = True
+    dl.paused_at = naive_utcnow()
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="deadline_paused",
+            to_status=CYCLE_TARGETS[stage],
+            actor_id=user.id,
+            note=f"توقف موقت تایمر مرحله «{SECTION_FA[stage]}» — دلیل: {body.note.strip()}",
+        )
+    )
+    db.commit()
+    db.refresh(dl)
+    return dl
+
+
+@router.post("/{rid}/deadlines/{stage}/resume", response_model=DeadlineOut)
+def resume_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ادامه تایمر متوقف‌شده توسط کاربران همان بخش (یا منیجر) — ثبت دلیل الزامی است؛
+    مدت توقف به لحظه هدف ضرب‌الاجل اضافه می‌شود و شمارش از سر می‌گیرد"""
+    req = _get_request(db, rid)
+    _require_stage_access(user, stage)
+    dl = _get_deadline(db, req.id, stage)
+    if not dl.is_started:
+        raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")
+    if not dl.is_paused:
+        raise HTTPException(status_code=400, detail="این تایمر متوقف نیست")
+    now = naive_utcnow()
+    elapsed = (now - dl.paused_at).total_seconds() / 60 if dl.paused_at else 0.0
+    dl.deadline_at = dl.deadline_at + timedelta(minutes=elapsed)
+    dl.paused_minutes = round((dl.paused_minutes or 0.0) + elapsed, 2)
+    dl.is_paused = False
+    dl.paused_at = None
+    dl.updated_at = now
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="deadline_resumed",
+            to_status=CYCLE_TARGETS[stage],
+            actor_id=user.id,
+            note=f"ادامه تایمر مرحله «{SECTION_FA[stage]}» پس از {round(elapsed)} دقیقه توقف — دلیل: {body.note.strip()}",
+        )
+    )
+    db.commit()
+    db.refresh(dl)
+    return dl
+
+
+@router.delete("/{rid}/deadlines/{stage}", status_code=200)
+def remove_deadline(rid: int, stage: Section, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """حذف ضرب‌الاجل یک مرحله — فقط منیجر"""
+    if user.role != Role.manager:
+        raise HTTPException(status_code=403, detail="حذف ضرب‌الاجل فقط توسط منیجر امکان‌پذیر است")
+    req = _get_request(db, rid)
+    dl = _get_deadline(db, req.id, stage)
+    db.delete(dl)
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="deadline_removed",
+            to_status=CYCLE_TARGETS[stage],
+            actor_id=user.id,
+            note=f"حذف ضرب‌الاجل مرحله «{SECTION_FA[stage]}»",
+        )
+    )
+    db.commit()
+    return {"ok": True, "message": "ضرب‌الاجل این مرحله حذف شد"}

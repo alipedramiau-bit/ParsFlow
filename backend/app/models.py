@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     Enum as SAEnum,
+    Float,
     ForeignKey,
     JSON,
     String,
@@ -19,6 +20,12 @@ from .database import Base
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def naive_utcnow():
+    """زمان UTC بدون timezone — ستون‌های DateTime دیتابیس naive ذخیره می‌شوند و
+    تفریق با مقادیر خوانده‌شده از دیتابیس (مثل محاسبه تایمر ضرب‌الاجل) باید با زمان naive باشد"""
+    return utcnow().replace(tzinfo=None)
 
 
 class Role(str, enum.Enum):
@@ -109,12 +116,31 @@ class WorkRequest(Base):
     creator: Mapped["User"] = relationship(foreign_keys=[created_by])
     stage_state_by: Mapped["User"] = relationship(foreign_keys=[stage_state_by_id])
     deleted_by: Mapped["User"] = relationship(foreign_keys=[deleted_by_id])
+    deadlines: Mapped[list["StageDeadline"]] = relationship(
+        back_populates="request", cascade="all, delete-orphan"
+    )
     attachments: Mapped[list["Attachment"]] = relationship(
         back_populates="request", cascade="all, delete-orphan"
     )
     logs: Mapped[list["StageLog"]] = relationship(
         back_populates="request", cascade="all, delete-orphan", order_by="StageLog.id"
     )
+
+    @property
+    def current_deadline(self) -> "StageDeadline | None":
+        """ضرب‌الاجل مرحله جاری درخواست — برای نمایش تایمر معکوس در فهرست‌ها و باکس بخش‌ها؛
+        برای درخواست‌های تکمیل‌شده/ردشده None است"""
+        stage_of_status = {
+            Status.initial: Section.initial,
+            Status.sales: Section.sales,
+            Status.warehouse: Section.warehouse,
+            Status.technical: Section.technical,
+            Status.finance: Section.finance,
+            Status.final_approval: Section.final,
+        }.get(self.status)
+        if stage_of_status is None:
+            return None
+        return next((d for d in self.deadlines if d.stage == stage_of_status), None)
 
 
 class Attachment(Base):
@@ -205,3 +231,50 @@ class StageScore(Base):
 
     request: Mapped["WorkRequest"] = relationship()
     rater: Mapped["User"] = relationship()
+
+
+class StageDeadline(Base):
+    """ضرب‌الاجل زمانی هر مرحله از هر درخواست — منیجر بر حسب روز و ساعت تعیین می‌کند.
+
+    تایمر معکوس از لحظه شروع (ورود درخواست به آن مرحله، یا لحظه تعیین اگر مرحله جاری باشد)
+    تا deadline_at می‌شمارد؛ کاربران همان بخش می‌توانند تایمر را موقتاً متوقف کنند (با ثبت دلیل)
+    و دوباره ادامه دهند — مدت هر توقف به انتهای ضرب‌الاجل اضافه می‌شود تا زمان واقعی کار سنجیده شود.
+    برای هر (درخواست، مرحله) یک رکورد؛ تعیین دوباره همان مرحله رکورد قبلی را جایگزین می‌کند."""
+
+    __tablename__ = "stage_deadlines"
+    __table_args__ = (UniqueConstraint("request_id", "stage", name="uq_deadline_request_stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
+    stage: Mapped[Section] = mapped_column(SAEnum(Section))
+    duration_minutes: Mapped[int]          # مدت تعیین‌شده بر حسب دقیقه (روز×۱۴۴۰ + ساعت×۶۰)
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # لحظه هدف — با هر توقف جلو می‌رود
+    is_started: Mapped[bool] = mapped_column(default=False)  # تایمر مراحل آینده تا ورود درخواست به آن مرحله شروع نمی‌شود
+    start_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # لحظه شروع شمارش
+    is_paused: Mapped[bool] = mapped_column(default=False)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # لحظه آخرین توقف — مرجع زمان منجمدشده
+    paused_minutes: Mapped[float] = mapped_column(Float, default=0.0)            # جمع مدت توقف‌ها بر حسب دقیقه
+    set_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    request: Mapped["WorkRequest"] = relationship(back_populates="deadlines")
+    setter: Mapped["User"] = relationship(foreign_keys=[set_by])
+
+    @property
+    def remaining_seconds(self) -> int | None:
+        """ثانیه‌های باقی‌مانده تا ضرب‌الاجل — هنگام توقف منجمد است؛ برای تایمر شروع‌نشده None"""
+        if not self.is_started or self.deadline_at is None:
+            return None
+        now = naive_utcnow()
+        ref = self.paused_at if self.is_paused and self.paused_at else now
+        return int((self.deadline_at - ref).total_seconds())
+
+    @property
+    def timer_status(self) -> str:
+        """running: در حال شمارش | paused: متوقف | expired: منقضی | pending: هنوز شروع نشده"""
+        if not self.is_started:
+            return "pending"
+        if self.is_paused:
+            return "paused"
+        return "expired" if (self.remaining_seconds or 0) <= 0 else "running"

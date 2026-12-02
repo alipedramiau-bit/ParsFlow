@@ -10,7 +10,10 @@ import {
   SECTION_LABELS,
   SECTION_SHORT,
   ROLE_LABELS,
+  faDigits,
+  fmtCountdown,
   fmtDate,
+  fmtDuration,
   fmtMoney,
   fmtSize,
   hasSection,
@@ -43,6 +46,15 @@ const STAGE_STATES = [
 ]
 const STATE_META = Object.fromEntries(STAGE_STATES.map((s) => [s.key, s]))
 
+// شش بخش چرخه کار به کلید API ضرب‌الاجل — برای ردیف‌های کارت ضرب‌الاجل
+const DL_STAGES = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
+const DL_STATUS_TEXT = {
+  running: 'در حال شمارش',
+  paused: 'متوقف موقت',
+  expired: 'منقضی شده',
+  pending: 'شروع نشده — با ورود درخواست به این مرحله شروع می‌شود',
+}
+
 // کلیدهای شش بخش چرخه کار — برای دراپ‌داون «انتقال به مرحله» (مقصد انتخابی کاربر)
 const CYCLE_SECTIONS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
 const STATUS_SECTION = {
@@ -69,6 +81,20 @@ export default function RequestDetail({ user, id, onBack }) {
   const [ssDraft, setSsDraft] = useState(null)
   const [ssBusy, setSsBusy] = useState(false)
 
+  // ضرب‌الاجل مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند
+  const [deadlines, setDeadlines] = useState([])
+  const [dlFetchAt, setDlFetchAt] = useState(Date.now()) // زمان دریافت داده — برای جبران تاخیر شمارش
+  const [dlDraft, setDlDraft] = useState(null)           // {stage, days, hours, note} فرم تعیین/ویرایش منیجر
+  const [dlControl, setDlControl] = useState(null)       // {stage, mode: pause|resume, note} فرم توقف/ادامه
+  const [dlBusy, setDlBusy] = useState(false)
+
+  // تیک هر ثانیه — شمارش معکوس روی صفحه زنده به‌روز می‌شود
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+
   // فیلدهای اقدام‌ها
   const [note, setNote] = useState('')
   const [estCost, setEstCost] = useState('')
@@ -86,8 +112,17 @@ export default function RequestDetail({ user, id, onBack }) {
     }
   }
 
+  async function reloadDeadlines() {
+    try {
+      const d = await api(`/requests/${id}/deadlines`)
+      setDeadlines(d)
+      setDlFetchAt(Date.now())
+    } catch {}
+  }
+
   useEffect(() => {
     load()
+    reloadDeadlines()
     if (user.role === 'manager') {
       api(`/requests/${id}/scores`)
         .then(setScores)
@@ -124,6 +159,7 @@ export default function RequestDetail({ user, id, onBack }) {
     try {
       await api(url, { method: 'POST', body })
       setNote('')
+      reloadDeadlines() // با گذار به مرحله بعد، تایمر ضرب‌الاجل آن مرحله ممکن است شروع شود
       const ok = await load(false)
       if (ok) {
         setMsg(successMsg)
@@ -204,6 +240,70 @@ export default function RequestDetail({ user, id, onBack }) {
       setError(e.message)
     } finally {
       setSsBusy(false)
+    }
+  }
+
+  // ---------- ضرب‌الاجل مراحل ----------
+
+  // تعیین/ویرایش ضرب‌الاجل یک مرحله بر حسب روز و ساعت — فقط منیجر
+  async function saveDeadline() {
+    const d = dlDraft
+    const days = Number(d.days) || 0
+    const hours = Number(d.hours) || 0
+    if (days + hours <= 0) {
+      setError('مدت ضرب‌الاجل را وارد کنید — روز یا ساعت باید بیشتر از صفر باشد')
+      return
+    }
+    setDlBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      await api(`/requests/${id}/deadlines`, { method: 'POST', body: { stage: d.stage, days, hours, note: d.note || '' } })
+      setDlDraft(null)
+      setMsg('ضرب‌الاجل با موفقیت ثبت شد')
+      await reloadDeadlines()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setDlBusy(false)
+    }
+  }
+
+  // حذف ضرب‌الاجل یک مرحله — فقط منیجر
+  async function removeDeadline(stage) {
+    if (!window.confirm('ضرب‌الاجل این مرحله حذف شود؟')) return
+    setDlBusy(true)
+    setError('')
+    try {
+      await api(`/requests/${id}/deadlines/${stage}`, { method: 'DELETE' })
+      setMsg('ضرب‌الاجل حذف شد')
+      await reloadDeadlines()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setDlBusy(false)
+    }
+  }
+
+  // توقف موقت یا ادامه تایمر توسط کاربران همان بخش — ثبت دلیل الزامی است
+  async function saveDlControl() {
+    const d = dlControl
+    if (!d.note || d.note.trim().length < 3) {
+      setError('ثبت دلیل الزامی است — دلیل توقف یا ادامه را بنویسید (حداقل ۳ نویسه)')
+      return
+    }
+    setDlBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      await api(`/requests/${id}/deadlines/${d.stage}/${d.mode}`, { method: 'POST', body: { note: d.note.trim() } })
+      setDlControl(null)
+      setMsg(d.mode === 'pause' ? 'تایمر موقتاً متوقف شد — مدت توقف به انتهای ضرب‌الاجل اضافه می‌شود' : 'تایمر ادامه یافت')
+      await reloadDeadlines()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setDlBusy(false)
     }
   }
 
@@ -467,6 +567,123 @@ export default function RequestDetail({ user, id, onBack }) {
             ))}
         </div>
       )}
+
+      {/* ضرب‌الاجل مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند */}
+      <div className="card dlcard">
+        <h2>ضرب‌الاجل مراحل و تایمر معکوس</h2>
+        <p className="muted small">
+          منیجر برای هر مرحله مدت زمان (روز و ساعت) تعیین می‌کند؛ تایمر مرحله جاری بلافاصله شروع می‌شود و تایمر مراحل آینده با ورود درخواست به آن مرحله خودکار فعال می‌گردد. کاربران هر بخش می‌توانند تایمر را با ثبت دلیل موقتاً متوقف یا دوباره ادامه دهند — مدت هر توقف به انتهای ضرب‌الاجل اضافه می‌شود و در تاریخچه ثبت می‌ماند.
+        </p>
+        <div className="dlrows">
+          {DL_STAGES.map((sec) => {
+            const dl = deadlines.find((x) => x.stage === sec)
+            let rem = null
+            if (dl && dl.timer_status === 'running') rem = dl.remaining_seconds - (Date.now() - dlFetchAt) / 1000
+            if (dl && dl.timer_status === 'paused') rem = dl.remaining_seconds
+            const st = !dl ? null : dl.timer_status === 'running' && rem <= 0 ? 'expired' : dl.timer_status
+            const canControl = dl && dl.is_started && active && (isManager || (user.sections || []).includes(sec))
+            return (
+              <div key={sec} className="dlrow">
+                <div className="dlstage">{SECTION_LABELS[sec]}</div>
+                <div className="dltimer">
+                  {dl ? (
+                    <>
+                      <span className={`dlchip dl-${st}`}>
+                        {st === 'expired' ? '⏱ منقضی شده' : st === 'pending' ? '⏱ شروع نشده' : st === 'paused' ? `⏸ متوقف — ${fmtCountdown(rem)}` : `⏱ ${fmtCountdown(rem)}`}
+                      </span>
+                      <span className="muted small">مدت: {fmtDuration(dl.duration_minutes)}</span>
+                      {dl.paused_minutes > 0 && <span className="muted small">جمع توقف‌ها: {faDigits(Math.round(dl.paused_minutes))} دقیقه</span>}
+                    </>
+                  ) : (
+                    <span className="muted small">ضرب‌الاجلی تعیین نشده است</span>
+                  )}
+                </div>
+                <div className="dlactions">
+                  {isManager && (
+                    <>
+                      <button
+                        className="btn small"
+                        disabled={dlBusy}
+                        onClick={() => setDlDraft({ stage: sec, days: dl ? Math.floor(dl.duration_minutes / 1440) : '', hours: dl ? Math.round((dl.duration_minutes % 1440) / 60) : '', note: '' })}
+                      >
+                        {dl ? 'ویرایش ضرب‌الاجل' : 'تعیین ضرب‌الاجل'}
+                      </button>
+                      {dl && (
+                        <button className="btn small danger" disabled={dlBusy} onClick={() => removeDeadline(sec)}>
+                          حذف
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {canControl && (
+                    <button
+                      className={`btn small ${dl.timer_status === 'paused' ? 'primary' : ''}`}
+                      disabled={dlBusy}
+                      onClick={() => setDlControl({ stage: sec, mode: dl.timer_status === 'paused' ? 'resume' : 'pause', note: '' })}
+                    >
+                      {dl.timer_status === 'paused' ? '▶ ادامه تایمر' : '⏸ توقف موقت'}
+                    </button>
+                  )}
+                </div>
+                <div className="dlhint muted small">{dl ? DL_STATUS_TEXT[st] : ''}</div>
+              </div>
+            )
+          })}
+        </div>
+        {dlDraft && (
+          <div className="dlform">
+            <strong>{SECTION_LABELS[dlDraft.stage]}</strong>
+            <div className="dlduration">
+              <label>
+                روز
+                <input type="number" min="0" max="365" value={dlDraft.days} onChange={(e) => setDlDraft({ ...dlDraft, days: e.target.value })} />
+              </label>
+              <label>
+                ساعت
+                <input type="number" min="0" max="23" value={dlDraft.hours} onChange={(e) => setDlDraft({ ...dlDraft, hours: e.target.value })} />
+              </label>
+            </div>
+            <input
+              className="dlnote"
+              placeholder="توضیح ضرب‌الاجل (اختیاری)…"
+              maxLength={1000}
+              value={dlDraft.note}
+              onChange={(e) => setDlDraft({ ...dlDraft, note: e.target.value })}
+            />
+            <div className="formactions">
+              <button className="btn primary" disabled={dlBusy} onClick={saveDeadline}>
+                {deadlines.some((x) => x.stage === dlDraft.stage) ? 'ثبت ویرایش' : 'ثبت ضرب‌الاجل'}
+              </button>
+              <button className="btn ghost" disabled={dlBusy} onClick={() => setDlDraft(null)}>
+                انصراف
+              </button>
+            </div>
+          </div>
+        )}
+        {dlControl && (
+          <div className="dlform">
+            <strong>
+              {dlControl.mode === 'pause' ? 'توقف موقت تایمر «' : 'ادامه تایمر «'}
+              {SECTION_LABELS[dlControl.stage]}» — ثبت دلیل الزامی است
+            </strong>
+            <textarea
+              rows={2}
+              maxLength={1000}
+              placeholder={dlControl.mode === 'pause' ? 'چرا کار این مرحله موقتاً متوقف می‌شود؟' : 'چرا تایمر ادامه پیدا می‌کند؟'}
+              value={dlControl.note}
+              onChange={(e) => setDlControl({ ...dlControl, note: e.target.value })}
+            />
+            <div className="formactions">
+              <button className="btn primary" disabled={dlBusy} onClick={saveDlControl}>
+                {dlControl.mode === 'pause' ? 'ثبت توقف موقت' : 'ثبت و ادامه تایمر'}
+              </button>
+              <button className="btn ghost" disabled={dlBusy} onClick={() => setDlControl(null)}>
+                انصراف
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* امتیاز کیفیت مراحل — فقط منیجر، از ۱۰۰ */}
       {isManager && (

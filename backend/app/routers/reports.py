@@ -69,7 +69,7 @@ def _utcnow_naive() -> datetime:
 def _visible_requests(user: User, db: Session) -> list[WorkRequest]:
     """همان دامنه دسترسی فهرست درخواست‌ها: منیجر همه، بقیه ساخته‌های خود + صف بخش‌های مجاز؛
     درخواست‌های حذف‌شده (سطل منیجر) از گزارش‌ها کنار گذاشته می‌شوند."""
-    query = db.query(WorkRequest).filter(WorkRequest.deleted_at.is_(None))
+    query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None))
     if user.role != Role.manager:
         conds = [WorkRequest.created_by == user.id]
         for sec, st in SECTION_TO_STATUS.items():

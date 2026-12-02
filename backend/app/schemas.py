@@ -88,6 +88,8 @@ class RequestBrief(BaseModel):
     created_at: datetime
     updated_at: datetime
     creator: Optional[UserOut] = None  # اگر ثبت‌کننده از نسخه‌های قدیمی حذف شده باشد null است — «کاربر حذف‌شده»
+    # ضرب‌الاجل مرحله جاری برای نمایش تایمر معکوس در فهرست‌ها و باکس بخش‌ها — None یعنی تعیین نشده
+    current_deadline: Optional["DeadlineOut"] = None
 
 
 class DeletedOut(BaseModel):
@@ -232,3 +234,43 @@ class ScoreOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     rater: Optional[UserOut] = None  # امتیازدهنده حذف‌شده (نسخه‌های قدیمی) → null
+
+
+# ---------- ضرب‌الاجل مرحله‌ای با تایمر معکوس ----------
+
+
+class DeadlineSet(BaseModel):
+    """تعیین/ویرایش ضرب‌الاجل یک مرحله بر حسب روز و ساعت — فقط منیجر؛
+    مجموع روز و ساعت باید بیشتر از صفر باشد"""
+
+    stage: Section
+    days: int = Field(..., ge=0, le=365)
+    hours: int = Field(..., ge=0, le=23)
+    note: str = Field("", max_length=1000)  # توضیح اختیاری ضرب‌الاجل
+
+
+class DeadlineNote(BaseModel):
+    """دلیل توقف موقت یا ادامه تایمر — ثبت دلیل الزامی است و در تاریخچه می‌ماند"""
+
+    note: str = Field(..., min_length=3, max_length=1000)
+
+
+class DeadlineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stage: Section
+    duration_minutes: int
+    deadline_at: Optional[datetime] = None  # تایمر مراحل آینده تا ورود درخواست به آن مرحله شروع نشده
+    is_started: bool
+    start_at: Optional[datetime] = None
+    is_paused: bool
+    paused_at: Optional[datetime] = None
+    paused_minutes: float
+    remaining_seconds: Optional[int] = None  # هنگام توقف منجمد؛ تایمر شروع‌نشده None
+    timer_status: str  # running | paused | expired | pending
+    setter: Optional[UserOut] = None  # تعیین‌کننده ضرب‌الاجل (رابطه setter مدل) — حذف‌شده → null
+    updated_at: datetime
+
+# حل ارجاع فوروارد — RequestBrief به DeadlineOut (تعریف‌شده در پایین فایل) ارجاع می‌دهد
+RequestBrief.model_rebuild()

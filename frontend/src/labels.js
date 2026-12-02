@@ -73,6 +73,41 @@ export const ACTION_LABELS = {
   final: 'تائید نهایی',
   reject: 'رد درخواست',
   stage_state: 'ثبت وضعیت مرحله',
+  deadline_set: 'تعیین ضرب‌الاجل',
+  deadline_paused: 'توقف موقت تایمر',
+  deadline_resumed: 'ادامه تایمر',
+  deadline_removed: 'حذف ضرب‌الاجل',
+}
+
+/** تبدیل ارقام لاتین به فارسی */
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
+export function faDigits(str) {
+  return String(str).replace(/[0-9]/g, (d) => FA_DIGITS[Number(d)])
+}
+
+/** شمارش معکوس به شکل «۲ روز + ۱۲:۳۰:۰۵» — منفی یعنی از ضرب‌الاجل گذشته است */
+export function fmtCountdown(sec) {
+  if (sec === null || sec === undefined) return '—'
+  const neg = sec < 0
+  const s = Math.abs(Math.floor(sec))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = s % 60
+  const pad = (n) => String(n).padStart(2, '0')
+  const clock = `${pad(h)}:${pad(m)}:${pad(ss)}`
+  return (neg ? '− ' : '') + faDigits(d > 0 ? `${d} روز + ${clock}` : clock)
+}
+
+/** مدت بر حسب دقیقه به شکل «۲ روز و ۵ ساعت» */
+export function fmtDuration(minutes) {
+  if (minutes === null || minutes === undefined) return '—'
+  const d = Math.floor(minutes / 1440)
+  const h = Math.round((minutes % 1440) / 60)
+  const parts = []
+  if (d) parts.push(`${d.toLocaleString('fa-IR')} روز`)
+  if (h) parts.push(`${h.toLocaleString('fa-IR')} ساعت`)
+  return parts.join(' و ') || '—'
 }
 
 /** آیا کاربر به این بخش دسترسی دارد؟ (منیجر همه‌جا مجاز است) */

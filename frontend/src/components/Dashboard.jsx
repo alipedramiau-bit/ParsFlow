@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import {
   PRIORITY_COLORS,
@@ -9,6 +9,7 @@ import {
   fmtMoney,
   hasSection,
 } from '../labels'
+import DeadlineChip from './DeadlineChip'
 
 const IN_PROGRESS = ['sales', 'warehouse', 'technical', 'finance', 'final_approval']
 
@@ -29,10 +30,21 @@ export default function Dashboard({ user, onOpen, onNew }) {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
   const [showSectionReport, setShowSectionReport] = useState(false)
+  const fetchAtRef = useRef(Date.now()) // زمان آخرین دریافت داده — برای جبران تاخیر شمارش معکوس
+
+  // تیک هر ثانیه — شمارش معکوس ضرب‌الاجل‌ها روی صفحه زنده به‌روز می‌شود
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
 
   useEffect(() => {
     api('/requests')
-      .then(setItems)
+      .then((d) => {
+        fetchAtRef.current = Date.now()
+        setItems(d)
+      })
       .catch((e) => setError(e.message))
   }, [])
 
@@ -135,6 +147,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
                 <th>سازمان</th>
                 <th>اولویت</th>
                 <th>وضعیت / بخش جاری</th>
+                <th>ضرب‌الاجل مرحله جاری</th>
                 <th>برآورد هزینه</th>
                 <th>ثبت‌کننده</th>
                 <th>آخرین تغییر</th>
@@ -156,6 +169,9 @@ export default function Dashboard({ user, onOpen, onNew }) {
                     <span className="badge" style={{ background: STATUS_COLORS[r.status] }}>
                       {STATUS_LABELS[r.status]}
                     </span>
+                  </td>
+                  <td>
+                    <DeadlineChip dl={r.current_deadline} fetchMs={fetchAtRef.current} />
                   </td>
                   <td>{fmtMoney(r.estimated_cost)}</td>
                   <td>{r.creator ? r.creator.full_name : 'کاربر حذف‌شده'}</td>
