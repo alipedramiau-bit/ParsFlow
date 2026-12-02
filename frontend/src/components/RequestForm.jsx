@@ -1,6 +1,25 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { PRIORITY_LABELS, fmtSize } from '../labels'
+import { PRIORITY_LABELS, SECTION_LABELS, fmtSize } from '../labels'
+
+const DEFAULT_SECS = ['sales', 'warehouse', 'technical', 'finance']
+
+/** پیش‌نمایش کوچک نوار مراحل یک گروه — درخواست اولیه و تائید نهایی همیشه ابتدا و انتها */
+function FlowPreview({ sections, groupName }) {
+  return (
+    <div className="flowpreview" aria-label={`مراحل گروه ${groupName}`}>
+      <span className="fprev">درخواست اولیه</span>
+      {(sections || DEFAULT_SECS).map((s) => (
+        <span key={s} className="fprev">
+          <span className="fparrow">←</span> {SECTION_LABELS[s]?.replace(/^[۰-۹]+\. /, '') || s}
+        </span>
+      ))}
+      <span className="fprev">
+        <span className="fparrow">←</span> تائید نهایی
+      </span>
+    </div>
+  )
+}
 
 export default function RequestForm({ user, onBack, onCreated }) {
   const [title, setTitle] = useState('')
@@ -8,8 +27,23 @@ export default function RequestForm({ user, onBack, onCreated }) {
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState('normal')
   const [files, setFiles] = useState([])
+  const [groups, setGroups] = useState(null)
+  const [groupId, setGroupId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  // گروه‌های مراحل — تغییر گروه، نوار مراحل همان گروه را زیر فرم نشان می‌دهد
+  useEffect(() => {
+    api('/stage-groups')
+      .then((list) => {
+        setGroups(list)
+        const def = list.find((g) => g.is_default) || list[0]
+        if (def) setGroupId(String(def.id))
+      })
+      .catch(() => setGroups([]))
+  }, [])
+
+  const selected = (groups || []).find((g) => String(g.id) === groupId)
 
   function pickFiles(e) {
     const picked = Array.from(e.target.files || [])
@@ -33,6 +67,7 @@ export default function RequestForm({ user, onBack, onCreated }) {
       fd.append('org_name', orgName)
       fd.append('description', description)
       fd.append('priority', priority)
+      if (groupId) fd.append('stage_group_id', groupId)
       files.forEach((f) => fd.append('files', f))
       const created = await api('/requests', { method: 'POST', formData: fd })
       onCreated(created.id)
@@ -48,7 +83,7 @@ export default function RequestForm({ user, onBack, onCreated }) {
         <div>
           <h1>ثبت درخواست اولیه</h1>
           <p className="muted">
-            درخواست در بخش «درخواست اولیه» ثبت می‌شود و می‌تواند ناقص باشد؛ پس از ارسال، به دپارتمان فروش ارجاع می‌یابد.
+            درخواست در بخش «درخواست اولیه» ثبت می‌شود و می‌تواند ناقص باشد؛ پس از ارسال به اولین مرحله گروه مراحل انتخابی ارجاع می‌یابد.
           </p>
         </div>
         <button className="btn ghost" onClick={onBack}>
@@ -77,6 +112,24 @@ export default function RequestForm({ user, onBack, onCreated }) {
             </option>
           ))}
         </select>
+
+        <label>
+          گروه مراحل چرخه کار <span className="muted">(ترتیب بخش‌هایی که درخواست طی می‌کند)</span>
+        </label>
+        <select value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+          {(groups || []).map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+              {g.is_default ? ' — پیش‌فرض سیستم' : ''}
+            </option>
+          ))}
+        </select>
+        {selected && (
+          <div className="flowpreviewwrap">
+            <FlowPreview sections={selected.sections} groupName={selected.name} />
+          </div>
+        )}
+        {groups !== null && groups.length === 0 && <div className="muted small">هنوز گروه مراحلی تعریف نشده — جریان پیش‌فرض «گروه اصلی» استفاده می‌شود.</div>}
 
         <label>شرح درخواست</label>
         <textarea rows={5} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="شرح کار، محدوده، هرگونه اطلاعات موجود (می‌تواند ناقص باشد)…" />

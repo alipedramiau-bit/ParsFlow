@@ -6,7 +6,6 @@ import {
   PRIORITY_LABELS,
   STATUS_COLORS,
   STATUS_LABELS,
-  STAGES,
   SECTION_LABELS,
   SECTION_SHORT,
   ROLE_LABELS,
@@ -14,6 +13,7 @@ import {
   fmtCountdown,
   fmtDate,
   fmtDuration,
+  fmtElapsed,
   fmtMoney,
   fmtSize,
   hasSection,
@@ -47,8 +47,7 @@ const STAGE_STATES = [
 ]
 const STATE_META = Object.fromEntries(STAGE_STATES.map((s) => [s.key, s]))
 
-// شش بخش چرخه کار به کلید API مهلت زمانی — برای ردیف‌های کارت مهلت زمانی
-const DL_STAGES = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
+// ردیف‌های کارت مهلت زمانی — مراحل جریان گروه درخواست (در render با groupSecs ساخته می‌شود)
 // کلید API مهلت زمانی برای هر مرحله استپر (مرحله تائید نهایی در API با کلید final شناخته می‌شود)
 const DL_STAGE_OF = {
   initial: 'initial',
@@ -336,7 +335,18 @@ export default function RequestDetail({ user, id, onBack }) {
     run(`/requests/${id}/reject`, { note }, 'درخواست رد شد')
   }
 
-  const stageIdx = STAGES.indexOf(req.status)
+  // جریان این درخواست از گروه مراحل — کلیدهای بخش میانی؛ درخواست‌های قدیمی: گروه اصلی
+  const groupSecs = req.stage_group_sections?.length ? req.stage_group_sections : ['sales', 'warehouse', 'technical', 'finance']
+  // کلیدهای استپر (وضعیت) به‌ترتیب — درخواست اولیه و تائید نهایی همیشه ابتدا و انتها
+  const flowKeys = ['initial', ...groupSecs, 'final_approval']
+  // مقصد پیش‌فرضِ تایید هر مرحله میانی — مرحله بعد جریان؛ آخرین مرحله گروه → تائید نهایی
+  const nextOf = (sec) => {
+    const i = groupSecs.indexOf(sec)
+    return i >= 0 && i + 1 < groupSecs.length ? groupSecs[i + 1] : 'final_approval'
+  }
+  // زمان اجرا و تکمیل هر مرحله (دقیقه) — زیر همان مرحله در نوار مراحل نمایش داده می‌شود
+  const durations = req.stage_durations || {}
+  const stageIdx = req.status === 'completed' ? flowKeys.length : flowKeys.indexOf(req.status)
   // زمان ورود به هر مرحله — اولین لاگی که مقصدش آن مرحله است (تاریخ و ساعت روی نوار مراحل)
   const stageEnter = {}
   req.logs.forEach((l) => {
@@ -358,21 +368,22 @@ export default function RequestDetail({ user, id, onBack }) {
   }
   const isCurrent = (section, status) => req.status === status && hasSection(user, section)
 
-  // دراپ‌داون «انتقال به مرحله»: همه بخش‌ها به‌جز مرحله فعلی — پیش‌فرض: مرحله بعدی
+  // دراپ‌داون «انتقال به مرحله»: فقط مراحل جریانِ گروه این درخواست به‌جز مرحله فعلی — پیش‌فرض: مرحله بعدی
   function destinationSelect(curStatus, nextStatus) {
     const curKey = STATUS_SECTION[curStatus]
     const nextKey = STATUS_SECTION[nextStatus]
+    const allowed = ['initial', ...groupSecs, 'final']
     return (
       <>
         <label className="inlabel">
-          انتقال به مرحله <span className="muted">(می‌توانید چند مرحله جلو بروید یا به مرحله قبل برگردید)</span>
+          انتقال به مرحله <span className="muted">(می‌توانید چند مرحله جلو بروید یا به مرحله قبل برگردید — فقط مراحل گروه «{req.stage_group_name}»)</span>
         </label>
         <select value={target || nextKey} onChange={(e) => setTarget(e.target.value)}>
-          {CYCLE_SECTIONS.filter((s) => s !== curKey).map((s) => (
+          {allowed.filter((s) => s !== curKey).map((s) => (
             <option key={s} value={s}>
               {s === nextKey
                 ? `مرحله بعد — ${SECTION_LABELS[s]}`
-                : CYCLE_SECTIONS.indexOf(s) < CYCLE_SECTIONS.indexOf(curKey)
+                : allowed.indexOf(s) < allowed.indexOf(curKey)
                   ? `بازگشت به ${SECTION_LABELS[s]}`
                   : `پرش به ${SECTION_LABELS[s]}`}
             </option>
@@ -429,11 +440,13 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر معکوس مهلت زمانیِ همان مرحله (و در نبود آن، تاریخ و ساعت ورود درخواست به آن بخش) */}
+      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر مهلت زمانی/تاریخ ورود + زمان اجرا و تکمیل همان مرحله؛
+          مراحل از گروه مراحلِ درخواست می‌آیند و پس از تکمیل چرخه هم با زمان اجرا دیده می‌شوند */}
       {stageIdx >= 0 ? (
         <div className="stepper card">
-          {STAGES.map((s, i) => {
+          {flowKeys.map((s, i) => {
             const dl = deadlines.find((x) => x.stage === DL_STAGE_OF[s])
+            const dur = durations[s]
             return (
               <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
                 <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
@@ -447,13 +460,16 @@ export default function RequestDetail({ user, id, onBack }) {
                     '—'
                   )}
                 </div>
+                {dur !== undefined && (
+                  <div className="stepdur">{i === stageIdx ? `⏱ اجرا تاکنون: ${fmtElapsed(dur)}` : `⏱ اجرا و تکمیل: ${fmtElapsed(dur)}`}</div>
+                )}
                 <div className="connector" />
               </div>
             )
           })}
         </div>
       ) : (
-        <div className="muted center">چرخه کار به پایان رسیده است.</div>
+        <div className="muted center">این درخواست رد شده و از چرخه کار خارج است.</div>
       )}
 
       {/* خلاصه اطلاعات */}
@@ -607,7 +623,7 @@ export default function RequestDetail({ user, id, onBack }) {
           منیجر برای هر مرحله مدت زمان (روز و ساعت) تعیین می‌کند؛ تایمر مرحله جاری بلافاصله شروع می‌شود و تایمر مراحل آینده با ورود درخواست به آن مرحله خودکار فعال می‌گردد. کاربران هر بخش می‌توانند تایمر را با ثبت دلیل موقتاً متوقف یا دوباره ادامه دهند — مدت هر توقف به انتهای مهلت زمانی اضافه می‌شود و در تاریخچه ثبت می‌ماند.
         </p>
         <div className="dlrows">
-          {DL_STAGES.map((sec) => {
+          {['initial', ...groupSecs, 'final'].map((sec) => {
             const dl = deadlines.find((x) => x.stage === sec)
             let rem = null
             if (dl && dl.timer_status === 'running') rem = dl.remaining_seconds - (Date.now() - dlFetchAt) / 1000
@@ -789,16 +805,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۱: درخواست اولیه */}
           {(isManager || isOwner) && req.status === 'initial' && (
             <div className="actionbox">
-              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. مرحله مقصد را انتخاب کنید (پیش‌فرض: دپارتمان فروش)، یادداشت را بنویسید و ارسال کنید — یا از درخواست انصراف دهید.</p>
-              {destinationSelect('initial', 'sales')}
+              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. مرحله مقصد را انتخاب کنید (پیش‌فرض: اولین مرحله گروه «{req.stage_group_name}»)، یادداشت را بنویسید و ارسال کنید — یا از درخواست انصراف دهید.</p>
+              {destinationSelect('initial', groupSecs[0])}
               <textarea rows={2} placeholder="یادداشت (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/submit`, { note, to_stage: dest('sales') }, `درخواست به «${SECTION_SHORT[dest('sales')]}» ارسال شد`)}
+                  onClick={() => run(`/requests/${id}/submit`, { note, to_stage: dest(groupSecs[0]) }, `درخواست به «${SECTION_SHORT[dest(groupSecs[0])]}» ارسال شد`)}
                 >
-                  ارسال به «{SECTION_SHORT[dest('sales')]}»
+                  ارسال به «{SECTION_SHORT[dest(groupSecs[0])]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={withdraw}>
                   ✗ انصراف از درخواست
@@ -810,16 +826,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۲: دپارتمان فروش */}
           {isCurrent('sales', 'sales') && (
             <div className="actionbox">
-              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید، سپس مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان انبار است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
-              {destinationSelect('sales', 'warehouse')}
+              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید، سپس مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('sales', nextOf('sales'))}
               <textarea rows={3} placeholder="نتیجه بررسی فروش…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/sales`, { approve: true, note, to_stage: dest('warehouse') }, destMsg('warehouse'))}
+                  onClick={() => run(`/requests/${id}/sales`, { approve: true, note, to_stage: dest(nextOf('sales')) }, destMsg(nextOf('sales')))}
                 >
-                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('warehouse')]}»
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest(nextOf('sales'))]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/sales`)}>
                   ✗ رد درخواست
@@ -831,16 +847,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۳: دپارتمان انبار */}
           {isCurrent('warehouse', 'warehouse') && (
             <div className="actionbox">
-              <p className="actionhint">میزان تامین تجهیزات را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان فنی است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
-              {destinationSelect('warehouse', 'technical')}
+              <p className="actionhint">میزان تامین تجهیزات را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('warehouse', nextOf('warehouse'))}
               <textarea rows={3} placeholder="فهرست تجهیزات تامین‌شده / توضیحات…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note, to_stage: dest('technical') }, destMsg('technical'))}
+                  onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note, to_stage: dest(nextOf('warehouse')) }, destMsg(nextOf('warehouse')))}
                 >
-                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('technical')]}»
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest(nextOf('warehouse'))]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/warehouse`)}>
                   ✗ امکان تامین نیست
@@ -852,16 +868,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۴: دپارتمان فنی */}
           {isCurrent('technical', 'technical') && (
             <div className="actionbox">
-              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض دپارتمان مالی است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
-              {destinationSelect('technical', 'finance')}
+              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              {destinationSelect('technical', nextOf('technical'))}
               <textarea rows={3} placeholder="نظر فنی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/technical`, { approve: true, note, to_stage: dest('finance') }, destMsg('finance'))}
+                  onClick={() => run(`/requests/${id}/technical`, { approve: true, note, to_stage: dest(nextOf('technical')) }, destMsg(nextOf('technical')))}
                 >
-                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest('finance')]}»
+                  ✓ ثبت و انتقال به «{SECTION_SHORT[dest(nextOf('technical'))]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/technical`)}>
                   ✗ رد درخواست
@@ -873,8 +889,8 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۵: دپارتمان مالی */}
           {isCurrent('finance', 'finance') && (
             <div className="actionbox">
-              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض تائید نهایی است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
-              {destinationSelect('finance', 'final_approval')}
+              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
+              {destinationSelect('finance', nextOf('finance'))}
               <label className="inlabel">برآورد هزینه (ریال) <span className="req">*</span></label>
               <input type="number" min="0" placeholder="مثال: 1850000000" value={estCost} onChange={(e) => setEstCost(e.target.value)} className="ltr" />
               <textarea rows={2} placeholder="توضیح برآورد (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -882,9 +898,9 @@ export default function RequestDetail({ user, id, onBack }) {
                 <button
                   className="btn primary"
                   disabled={busy || estCost === ''}
-                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note, to_stage: dest('final_approval') }, destMsg('final_approval'))}
+                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note, to_stage: dest(nextOf('finance')) }, destMsg(nextOf('finance')))}
                 >
-                  ✓ ثبت برآورد و انتقال به «{SECTION_SHORT[dest('final_approval')]}»
+                  ✓ ثبت برآورد و انتقال به «{SECTION_SHORT[dest(nextOf('finance'))]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/finance`)}>
                   ✗ رد درخواست
@@ -902,7 +918,7 @@ export default function RequestDetail({ user, id, onBack }) {
               </label>
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
                 <option value="">— بدون بازگشت: تائید نهایی و اتمام چرخه —</option>
-                {CYCLE_SECTIONS.filter((s) => s !== 'final').map((s) => (
+                {['initial', ...groupSecs].map((s) => (
                   <option key={s} value={s}>بازگشت به {SECTION_LABELS[s]}</option>
                 ))}
               </select>

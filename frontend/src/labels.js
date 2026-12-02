@@ -110,6 +110,20 @@ export function fmtDuration(minutes) {
   return parts.join(' و ') || '—'
 }
 
+/** زمان اجرا بر حسب دقیقه به شکل «۲ روز و ۳ ساعت و ۱۲ دقیقه» — زیر هر مرحله نوار مراحل */
+export function fmtElapsed(minutes) {
+  if (minutes === null || minutes === undefined) return '—'
+  const total = Math.max(Math.round(minutes), 0)
+  const d = Math.floor(total / 1440)
+  const h = Math.floor((total % 1440) / 60)
+  const m = total % 60
+  const parts = []
+  if (d) parts.push(`${d.toLocaleString('fa-IR')} روز`)
+  if (h) parts.push(`${h.toLocaleString('fa-IR')} ساعت`)
+  if (m) parts.push(`${m.toLocaleString('fa-IR')} دقیقه`)
+  return parts.join(' و ') || 'کمتر از یک دقیقه'
+}
+
 /** آیا کاربر به این بخش دسترسی دارد؟ (منیجر همه‌جا مجاز است) */
 export function hasSection(user, section) {
   if (!user) return false

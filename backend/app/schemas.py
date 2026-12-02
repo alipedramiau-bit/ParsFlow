@@ -121,6 +121,31 @@ class RequestOut(RequestBrief):
     stage_state_note: Optional[str] = None
     stage_state_at: Optional[datetime] = None
     stage_state_by: Optional[UserOut] = None
+    # گروه مراحل این درخواست + زمان اجرا و تکمیل هر مرحله بر حسب دقیقه (کلید = کلید وضعیت؛ مرحله جاری در حال شمارش)
+    stage_group_id: Optional[int] = None
+    stage_group_name: str = "گروه اصلی"
+    stage_group_sections: list[str] = []
+    stage_durations: dict[str, float] = {}
+
+
+# ---------- گروه‌های مراحل (تعریف توسط ادمین) ----------
+
+
+class StageGroupIn(BaseModel):
+    """تعریف/ویرایش گروه مراحل — ترتیب بخش‌های میانی جریان؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند"""
+
+    name: str = Field(..., min_length=2, max_length=120)
+    sections: list[Section] = Field(..., min_length=1, max_length=4)
+
+
+class StageGroupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    is_default: bool
+    sections: list[str] = []  # کلید بخش‌ها به‌ترتیب جریان
+    created_at: datetime
 
 
 # ---------- وضعیت کاری مرحله جاری (توسط کاربران همان بخش) ----------

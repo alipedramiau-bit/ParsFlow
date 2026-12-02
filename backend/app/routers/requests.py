@@ -13,7 +13,7 @@ from ..alarm_engine import evaluate_pause_alarms
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, Section, StageDeadline, StageLog, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
+from ..models import Attachment, Priority, Role, Section, StageDeadline, StageGroup, StageLog, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
 from ..schemas import (
     AttachmentOut,
     DeadlineNote,
@@ -78,12 +78,38 @@ SECTION_FA = {
     Section.final: "تائید نهایی",
 }
 
+# ترتیب گروه اصلی پیش‌فرض — جریان درخواست‌های بدون گروه اختصاصی (همان چرخه کار همیشه‌شکل)
+DEFAULT_FLOW_SECTIONS = [Section.sales, Section.warehouse, Section.technical, Section.finance]
 
-def _resolve_target(to_stage: Section | None, current: Section, default: Status) -> Status:
-    """تبدیل انتخاب مقصد کاربر به وضعیت — None یعنی مرحله پیش‌فرض (بعدی).
+
+def _flow_sections(req: WorkRequest) -> list[Section]:
+    """بخش‌های میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی در ثبت"""
+    return req.group_sections
+
+
+def _allowed_targets(req: WorkRequest) -> set[Status]:
+    """مقصدهای مجاز جابه‌جایی برای این درخواست — ابتدا و انتهای جریان (درخواست اولیه/تائید نهایی)
+    به‌همراه بخش‌های گروه مراحل خودش؛ پرش و بازگشت فقط داخل همین جریان"""
+    sections = set(req.group_sections) | {Section.initial, Section.final}
+    return {CYCLE_TARGETS[s] for s in sections}
+
+
+def _default_next_status(req: WorkRequest, current: Section) -> Status:
+    """مقصد پیش‌فرضِ تایید مرحله جاری — مرحله بعدی در گروه مراحل؛ اگر آخرین مرحله گروه باشد تائید نهایی"""
+    flow = req.group_sections
+    if current in flow:
+        idx = flow.index(current)
+        if idx + 1 < len(flow):
+            return CYCLE_TARGETS[flow[idx + 1]]
+    return Status.final_approval
+
+
+def _resolve_target(to_stage: Section | None, current: Section, default: Status, allowed: set[Status] | None = None) -> Status:
+    """تبدیل انتخاب مقصد کاربر به وضعیت — None یعنی مرحله پیش‌فرض (بعدی در گروه مراحل).
 
     کاربرِ هر مرحله می‌تواند درخواست را چند مرحله جلو ببرد (پرش) یا به مرحله قبل‌تر
-    بازگرداند؛ تنها مقصد نامعتبر، همان مرحله فعلی است (اقدام بدون جابه‌جایی).
+    بازگرداند؛ تنها مقصد نامعتبر، همان مرحله فعلی است (اقدام بدون جابه‌جایی) و
+    مقصد باید در گروه مراحلِ همان درخواست باشد.
     """
     if to_stage is None:
         return default
@@ -92,7 +118,13 @@ def _resolve_target(to_stage: Section | None, current: Section, default: Status)
             status_code=400,
             detail="مرحله مقصد نمی‌تواند همان مرحله فعلی باشد",
         )
-    return CYCLE_TARGETS[to_stage]
+    target = CYCLE_TARGETS[to_stage]
+    if allowed is not None and target not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail="این مرحله در گروه مراحل این درخواست نیست — مقصد باید یکی از مراحل گروه انتخابی باشد",
+        )
+    return target
 
 
 def _get_request(db: Session, rid: int, allow_deleted: bool = False) -> WorkRequest:
@@ -203,19 +235,24 @@ def create_request(
     org_name: str = Form(..., min_length=2, max_length=200),
     description: str = Form("", max_length=5000),
     priority: str = Form("normal"),
+    stage_group_id: int | None = Form(None),
     files: List[UploadFile] = File(default=[]),
     user: User = Depends(require_sections(Section.initial)),
     db: Session = Depends(get_db),
 ):
-    """ثبت درخواست اولیه چرخه کار (بخش ۱: درخواست اولیه) با قابلیت ضمیمه فایل"""
+    """ثبت درخواست اولیه چرخه کار (بخش ۱: درخواست اولیه) با قابلیت ضمیمه فایل —
+    stage_group_id اختیاری: انتخاب گروه مراحل جریان درخواست (خالی = گروه اصلی)"""
     if priority not in Priority._value2member_map_:
         raise HTTPException(status_code=400, detail="اولویت نامعتبر است")
+    if stage_group_id is not None and db.get(StageGroup, stage_group_id) is None:
+        raise HTTPException(status_code=400, detail="گروه مراحل انتخابی یافت نشد")
     req = WorkRequest(
         title=title.strip(),
         org_name=org_name.strip(),
         description=description.strip(),
         priority=Priority(priority),
         status=Status.initial,
+        stage_group_id=stage_group_id,
         created_by=user.id,
     )
     db.add(req)
@@ -332,7 +369,7 @@ def submit_request(rid: int, body: SubmitIn, user: User = Depends(get_current_us
     if req.status != Status.initial:
         raise HTTPException(status_code=400, detail="این درخواست در وضعیت درخواست اولیه نیست")
     old = req.status
-    target = _resolve_target(body.to_stage, Section.initial, Status.sales)
+    target = _resolve_target(body.to_stage, Section.initial, CYCLE_TARGETS[_flow_sections(req)[0]], _allowed_targets(req))
     req.status = target
     _log(db, req, "submit", target, user, body.note, from_status=old)
     db.commit()
@@ -367,7 +404,7 @@ def sales_action(rid: int, body: SalesIn, user: User = Depends(require_sections(
     old = req.status
     if body.approve:
         req.sales_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.sales, Status.warehouse)
+        req.status = _resolve_target(body.to_stage, Section.sales, _default_next_status(req, Section.sales), _allowed_targets(req))
         _log(db, req, "sales", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
@@ -388,7 +425,7 @@ def warehouse_action(rid: int, body: WarehouseIn, user: User = Depends(require_s
     old = req.status
     if body.approve:
         req.warehouse_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.warehouse, Status.technical)
+        req.status = _resolve_target(body.to_stage, Section.warehouse, _default_next_status(req, Section.warehouse), _allowed_targets(req))
         _log(db, req, "warehouse", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
@@ -409,7 +446,7 @@ def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_s
     old = req.status
     if body.approve:
         req.technical_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.technical, Status.finance)
+        req.status = _resolve_target(body.to_stage, Section.technical, _default_next_status(req, Section.technical), _allowed_targets(req))
         _log(db, req, "technical", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
@@ -432,7 +469,7 @@ def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_secti
     req.estimated_cost = body.estimated_cost
     req.finance_note = body.note.strip() or None
     if body.approve:
-        req.status = _resolve_target(body.to_stage, Section.finance, Status.final_approval)
+        req.status = _resolve_target(body.to_stage, Section.finance, _default_next_status(req, Section.finance), _allowed_targets(req))
         _log(db, req, "finance", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
@@ -454,8 +491,8 @@ def final_action(rid: int, body: FinalIn, user: User = Depends(require_sections(
     old = req.status
     req.final_note = body.note.strip() or None
     if body.approve:
-        # بدون to_stage درخواست تکمیل می‌شود؛ با to_stage به مرحله انتخابی بازمی‌گردد
-        req.status = _resolve_target(body.to_stage, Section.final, Status.completed)
+        # بدون to_stage درخواست تکمیل می‌شود؛ با to_stage به مرحله انتخابی جریان بازمی‌گردد
+        req.status = _resolve_target(body.to_stage, Section.final, Status.completed, _allowed_targets(req))
         _log(db, req, "final", req.status, user, body.note, from_status=old)
     else:
         req.status = Status.rejected
@@ -584,6 +621,8 @@ def set_deadline(rid: int, body: DeadlineSet, user: User = Depends(get_current_u
     if user.role != Role.manager:
         raise HTTPException(status_code=403, detail="تعیین مهلت زمانی فقط توسط منیجر امکان‌پذیر است")
     req = _get_request(db, rid)
+    if body.stage not in ({Section.initial, Section.final} | set(req.group_sections)):
+        raise HTTPException(status_code=400, detail="این مرحله در گروه مراحل این درخواست نیست — مهلت زمانی فقط برای مراحل جریان همین درخواست تعیین می‌شود")
     total = body.days * 1440 + body.hours * 60
     if total <= 0:
         raise HTTPException(status_code=400, detail="مدت مهلت زمانی باید بیشتر از صفر باشد (روز یا ساعت را وارد کنید)")

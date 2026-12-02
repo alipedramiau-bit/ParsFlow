@@ -11,8 +11,8 @@ from . import config
 from .auth import hash_password
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_alarm_rule, seed_demo_messages, seed_demo_requests
-from .models import AlarmRule, Message, Role, Section, User, WorkRequest
-from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, users
+from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
+from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, stage_groups, users
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
 # دسترسی هر کاربر با فهرست بخش‌ها تعیین می‌شود؛ منیجر کاربران و دسترسی‌ها را مدیریت می‌کند
@@ -146,6 +146,14 @@ async def lifespan(app: FastAPI):
             count = seed_demo_alarm_rule(db)
             db.commit()
             print(f"{count} قاعده آلارم نمونه ساخته شد — «توقف طولانی کار»: بیش از ۱ ساعت، گیرنده: کاربران مرتبط")
+        if db.query(StageGroup).count() == 0:
+            grp = StageGroup(name="گروه اصلی", is_default=True, created_by=None)
+            db.add(grp)
+            db.flush()
+            for pos, sec in enumerate((Section.sales, Section.warehouse, Section.technical, Section.finance)):
+                db.add(StageGroupItem(group_id=grp.id, section=sec, position=pos))
+            db.commit()
+            print("گروه اصلی مراحل ساخته شد — فروش → انبار → فنی → مالی (گروه پیش‌فرض سیستم، غیرقابل ویرایش/حذف)")
     finally:
         db.close()
     yield
@@ -168,6 +176,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(users.router)
 app.include_router(requests.router)
+app.include_router(stage_groups.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)
 app.include_router(messages.router)

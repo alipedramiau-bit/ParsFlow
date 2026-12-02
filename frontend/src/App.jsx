@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard'
 import RequestForm from './components/RequestForm'
 import RequestDetail from './components/RequestDetail'
 import UserManagement from './components/UserManagement'
+import StageGroups from './components/StageGroups'
 import ReportsPage from './components/ReportsPage'
 import MessagesPage from './components/MessagesPage'
 import TrashPage from './components/TrashPage'
@@ -166,6 +167,8 @@ export default function App() {
     page = <RequestDetail user={user} id={view.id} onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'users')
     page = <UserManagement user={user} onBack={() => setView({ name: 'dashboard' })} />
+  else if (view.name === 'stagegroups')
+    page = <StageGroups onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'trash')
     page = <TrashPage onBack={() => setView({ name: 'dashboard' })} />
   else if (view.name === 'reports')
@@ -204,6 +207,11 @@ export default function App() {
           {isManager && (
             <button className={view.name === 'users' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'users' })}>
               مدیریت کاربران
+            </button>
+          )}
+          {isManager && (
+            <button className={view.name === 'stagegroups' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'stagegroups' })}>
+              گروه‌های مراحل
             </button>
           )}
           {isManager && (

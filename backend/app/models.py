@@ -113,9 +113,13 @@ class WorkRequest(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
+    # گروه مراحل این درخواست — None یعنی گروه اصلی پیش‌فرض (فروش → انبار → فنی → مالی)
+    stage_group_id: Mapped[int | None] = mapped_column(ForeignKey("stage_groups.id"), nullable=True)
+
     creator: Mapped["User"] = relationship(foreign_keys=[created_by])
     stage_state_by: Mapped["User"] = relationship(foreign_keys=[stage_state_by_id])
     deleted_by: Mapped["User"] = relationship(foreign_keys=[deleted_by_id])
+    stage_group: Mapped["StageGroup | None"] = relationship()
     deadlines: Mapped[list["StageDeadline"]] = relationship(
         back_populates="request", cascade="all, delete-orphan"
     )
@@ -141,6 +145,64 @@ class WorkRequest(Base):
         if stage_of_status is None:
             return None
         return next((d for d in self.deadlines if d.stage == stage_of_status), None)
+
+    # ترتیب بخش‌های میانی جریانِ گروه اصلی — همان چرخه کار نسخه‌های قبل از گروه‌ها
+    DEFAULT_FLOW = (Section.sales, Section.warehouse, Section.technical, Section.finance)
+
+    @property
+    def group_sections(self) -> list[Section]:
+        """بخش‌های میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی؛
+        درخواست‌های قدیمی (بدون گروه) روی ترتیب گروه اصلی می‌روند"""
+        if self.stage_group is not None and self.stage_group.items:
+            return [it.section for it in self.stage_group.items]
+        return list(self.DEFAULT_FLOW)
+
+    @property
+    def stage_group_name(self) -> str:
+        """نام گروه مراحل درخواست — برای نمایش در جزئیات"""
+        return self.stage_group.name if self.stage_group is not None else "گروه اصلی"
+
+    @property
+    def stage_group_sections(self) -> list[str]:
+        """کلید بخش‌های میانی جریان این درخواست به‌ترتیب — خروجی API برای نوار مراحل و دراپ‌داون مقصد"""
+        return [s.value for s in self.group_sections]
+
+    # اقدام‌هایی که جابه‌جایی بین مراحل‌اند — مبنای محاسبه زمان اجرا (لاگ‌های تایمر/وضعیت مرحله جابه‌جایی نیستند)
+    _TRANSITION_ACTIONS = ("create", "submit", "sales", "warehouse", "technical", "finance", "final", "reject")
+    _STATUS_SECTION = {
+        Status.initial: Section.initial,
+        Status.sales: Section.sales,
+        Status.warehouse: Section.warehouse,
+        Status.technical: Section.technical,
+        Status.finance: Section.finance,
+        Status.final_approval: Section.final,
+    }
+    _SECTION_STATUS = {sec: st for st, sec in _STATUS_SECTION.items()}
+
+    @property
+    def stage_durations(self) -> dict[str, float]:
+        """زمان اجرا و تکمیل هر مرحله بر حسب دقیقه — جمع بازه‌های ورود→خروج از تاریخچه جابه‌جایی‌ها
+        منهای مدت توقف‌های تایمر همان مرحله (زمان واقعی کار)؛ مرحله جاری از ورود تا اکنون در حال شمارش است.
+        کلید = کلید وضعیت (initial/sales/…/final_approval) — در نوار مراحل زیر همان مرحله نمایش داده می‌شود."""
+        entry: dict[Section, datetime] = {}
+        spent: dict[Section, float] = {}
+        for lg in self.logs:  # به‌ترتیب شناسه = ترتیب زمانی ثبت
+            if lg.action not in self._TRANSITION_ACTIONS:
+                continue
+            from_sec = self._STATUS_SECTION.get(lg.from_status) if lg.from_status else None
+            if from_sec is not None and from_sec in entry:
+                elapsed = (lg.created_at - entry.pop(from_sec)).total_seconds() / 60
+                spent[from_sec] = spent.get(from_sec, 0.0) + max(elapsed, 0.0)
+            to_sec = self._STATUS_SECTION.get(lg.to_status) if lg.to_status else None
+            if to_sec is not None and to_sec not in entry:
+                entry[to_sec] = lg.created_at
+        now = naive_utcnow()
+        for sec, started_at in entry.items():  # مراحل بدون خروج — جاری یا نقطه اتصال جریان
+            spent[sec] = spent.get(sec, 0.0) + max((now - started_at).total_seconds() / 60, 0.0)
+        for dl in self.deadlines:  # زمان واقعی کار = زمان سپری‌شده منهای توقف‌های تایمر همان مرحله
+            if dl.stage in spent and dl.paused_minutes:
+                spent[dl.stage] = max(spent[dl.stage] - (dl.paused_minutes or 0.0), 0.0)
+        return {self._SECTION_STATUS[sec].value: round(m, 1) for sec, m in spent.items() if sec in self._SECTION_STATUS}
 
 
 class Attachment(Base):
@@ -278,6 +340,45 @@ class StageDeadline(Base):
         if self.is_paused:
             return "paused"
         return "expired" if (self.remaining_seconds or 0) <= 0 else "running"
+
+
+class StageGroup(Base):
+    """گروه مراحل — ادمین بخش‌های میانی چرخه کار را به‌صورت یک گروه نام‌دار و مرتب تعریف می‌کند
+    و درخواست روی جریان گروه خودش پیش می‌رود (درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند).
+
+    «گروه اصلی» گروه پیش‌فرض سیستم است (فروش → انبار → فنی → مالی) — قابل ویرایش و حذف نیست؛
+    با تغییر گروهِ انتخابی، مراحل همان گروه در فرم ثبت و نوار مراحل دیده می‌شوند."""
+
+    __tablename__ = "stage_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    is_default: Mapped[bool] = mapped_column(default=False)  # گروه اصلی — محافظت‌شده
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    items: Mapped[list["StageGroupItem"]] = relationship(
+        back_populates="group", cascade="all, delete-orphan", order_by="StageGroupItem.position"
+    )
+
+    @property
+    def sections(self) -> list[str]:
+        """کلید بخش‌های گروه به‌ترتیب — خروجی API"""
+        return [it.section.value for it in self.items]
+
+
+class StageGroupItem(Base):
+    """یک مرحله از یک گروه مراحل — position ترتیب آن در جریان (از صفر)"""
+
+    __tablename__ = "stage_group_items"
+    __table_args__ = (UniqueConstraint("group_id", "section", name="uq_group_section"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("stage_groups.id"))
+    section: Mapped[Section] = mapped_column(SAEnum(Section))
+    position: Mapped[int]
+
+    group: Mapped["StageGroup"] = relationship(back_populates="items")
 
 
 class AlarmRule(Base):
