@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, getToken, clearToken } from './api'
 import { ROLE_LABELS, SECTION_SHORT } from './labels'
+import { AlarmBell, AlarmEntryModal } from './components/AlarmBox'
 import LoginPage from './components/LoginPage'
 import Dashboard from './components/Dashboard'
 import RequestForm from './components/RequestForm'
@@ -19,6 +20,9 @@ export default function App() {
   const [booting, setBooting] = useState(true)
   const [view, setView] = useState({ name: 'dashboard' })
   const [unread, setUnread] = useState(0)
+  const [alarmList, setAlarmList] = useState([])          // آلارم‌های فعال من — باکس و مودال ورود
+  const [alarmModalOpen, setAlarmModalOpen] = useState(false) // مودال آلارم در لحظه ورود
+  const alarmEntrySeen = useRef(false)                    // مودال ورود فقط یک‌بار در هر ورود باز می‌شود
   const [sessionNotice, setSessionNotice] = useState('')
 
   // خروج با پیام روی صفحه ورود
@@ -74,6 +78,41 @@ export default function App() {
       clearInterval(iv)
     }
   }, [user, view])
+
+  // باکس آلارم — آلارم‌های فعال کاربر؛ در اولین بارگذاری پس از ورود، اگر آلارم فعال داشت
+  // مودال آلارم قبل از همه‌چیز روی صفحه نمایش داده می‌شود؛ بعد از آن فقط زنگ آلارم باج می‌گیرد
+  useEffect(() => {
+    if (!user) {
+      alarmEntrySeen.current = false
+      setAlarmList([])
+      return
+    }
+    let stop = false
+    const tick = () =>
+      api('/alarms')
+        .then((list) => {
+          if (stop) return
+          setAlarmList(list)
+          if (!alarmEntrySeen.current) {
+            alarmEntrySeen.current = true
+            if (list.length > 0) setAlarmModalOpen(true)
+          }
+        })
+        .catch(() => {})
+    tick()
+    const iv = setInterval(tick, 30000)
+    return () => {
+      stop = true
+      clearInterval(iv)
+    }
+  }, [user])
+
+  // توقف موقت/حذف آلارم — فهرست و باج بلافاصله تازه می‌شود
+  async function reloadAlarms() {
+    try {
+      setAlarmList(await api('/alarms'))
+    } catch {}
+  }
 
   if (booting) return <div className="boot">در حال بارگذاری…</div>
 
@@ -140,6 +179,13 @@ export default function App() {
           <button className={view.name === 'messages' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'messages' })}>
             پیام‌ها{unread > 0 && <span className="navbadge">{unread.toLocaleString('fa-IR')}</span>}
           </button>
+          <AlarmBell
+            user={user}
+            alarms={alarmList}
+            reload={reloadAlarms}
+            onChanged={reloadAlarms}
+            onOpenRequest={(id) => setView({ name: 'detail', id })}
+          />
           {isManager && (
             <button className={view.name === 'users' ? 'navbtn active' : 'navbtn'} onClick={() => setView({ name: 'users' })}>
               مدیریت کاربران
@@ -173,6 +219,18 @@ export default function App() {
         </div>
       </header>
       <main className="content">{page}</main>
+      {/* مودال آلارم فعال در لحظه ورود — اول روی صفحه نمایش داده می‌شود، پیش از هر کار دیگری */}
+      {alarmModalOpen && alarmList.length > 0 && (
+        <AlarmEntryModal
+          alarms={alarmList}
+          onChanged={reloadAlarms}
+          onClose={() => setAlarmModalOpen(false)}
+          onOpenRequest={(id) => {
+            setAlarmModalOpen(false)
+            setView({ name: 'detail', id })
+          }}
+        />
+      )}
     </div>
   )
 }

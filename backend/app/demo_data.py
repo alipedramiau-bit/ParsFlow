@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from .config import UPLOAD_DIR
-from .models import Attachment, Priority, StageLog, Status, User, WorkRequest, utcnow
+from .models import AlarmRule, Attachment, Priority, StageLog, Status, User, WorkRequest, utcnow
 
 
 def _ago(days: int = 0, hours: int = 0):
@@ -295,3 +295,22 @@ def seed_demo_messages(db: Session) -> int:
             )
         )
     return len(items)
+
+
+def seed_demo_alarm_rule(db: Session) -> int:
+    """قاعده آلارم نمونه (اولین گروه آلارم): اگر توقف کار یک مرحله بیش از ۱ ساعت طول کشید،
+    آلارم برای کاربران مرتبط (بخش متوقف‌شده + منیجرها) با متن خودکار داده می‌شود — فقط در اولین اجرا"""
+    manager = _user(db, "manager")
+    if not manager:
+        return 0
+    db.add(
+        AlarmRule(
+            title="توقف طولانی کار",
+            threshold_minutes=60,  # ۱ ساعت — اولین گروه آلارم
+            scope="related",
+            message_template="",
+            is_active=True,
+            created_by=manager.id,
+        )
+    )
+    return 1

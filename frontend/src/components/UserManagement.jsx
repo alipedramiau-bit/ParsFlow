@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, fetchToDisk } from '../api'
 import { SECTION_LABELS, SECTION_SHORT, fmtDate } from '../labels'
+import AlarmRules from './AlarmRules'
 
 const SECTION_KEYS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
 const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', role: 'user', sections: [] }
@@ -311,6 +312,9 @@ export default function UserManagement({ user, onBack }) {
           </p>
         )}
       </div>
+
+      {/* بخش تعریف آلارم — ادمین گروه‌های آلارم را تعریف می‌کند */}
+      <AlarmRules />
 
       {/* فهرست کاربران */}
       <div className="tablewrap">

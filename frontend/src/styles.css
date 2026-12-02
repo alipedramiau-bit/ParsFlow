@@ -1737,3 +1737,147 @@ button.sschip.opt.sel {
     justify-content: flex-start;
   }
 }
+
+/* ---------- آلارم‌ها: زنگ توبار، پنل باکس، مودال ورود و فرم تعریف قاعده ---------- */
+.alarmbell {
+  position: relative;
+  display: inline-flex;
+}
+.alarmbadge {
+  background: #ef4444;
+}
+.navbtn .navbadge.alarmbadge {
+  margin-inline-start: 6px;
+}
+.alarmpanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: min(430px, 92vw);
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  background: #fff;
+  color: #1e293b;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  z-index: 90;
+  padding: 12px;
+}
+.alarmpanelhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.alarmcard {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+.alarmcardhead {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.alarmcardhead strong {
+  color: #b91c1c;
+}
+.alarmmsg {
+  margin: 6px 0;
+  font-size: 0.92rem;
+  line-height: 1.9;
+}
+.alarmactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.snoozegroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.alarmoverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 200;
+}
+.alarmmodal {
+  background: #fff;
+  color: #1e293b;
+  border-radius: 14px;
+  width: min(640px, 94vw);
+  max-height: 86vh;
+  overflow: auto;
+  padding: 16px 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+}
+.alarmmodalhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 10px;
+}
+.alarmmodalhead strong {
+  color: #b91c1c;
+  font-size: 1.05rem;
+}
+.alarmpad {
+  padding: 4px 0;
+}
+.alarmruleform {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.alarmrulegrid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 2fr;
+  gap: 10px;
+}
+.alarmrulegrid label,
+.alarmruleform > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+.alarmrulegrid input,
+.alarmrulegrid select,
+.alarmruleform textarea,
+.alarmruleform input[type='text'] {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.alarmcheck {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+}
+@media (max-width: 720px) {
+  .alarmrulegrid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .alarmrulegrid {
+    grid-template-columns: 1fr;
+  }
+}

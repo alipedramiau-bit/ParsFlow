@@ -278,3 +278,57 @@ class StageDeadline(Base):
         if self.is_paused:
             return "paused"
         return "expired" if (self.remaining_seconds or 0) <= 0 else "running"
+
+
+class AlarmRule(Base):
+    """قاعده آلارم — توسط منیجر (ادمین سامانه) تعریف می‌شود.
+
+    معنا: اگر توقف کار یک مرحله (توقف موقت تایمر مهلت زمانی) بیش از threshold_minutes
+    طول بکشد، آلارم با متن مناسب در باکس آلارم گیرنده‌ها داده می‌شود.
+    scope تعیین می‌کند آلارم به همه کاربران برود (all) یا فقط کاربران مرتبط با آلارم —
+    یعنی کاربران همان بخشِ متوقف‌شده به‌همراه منیجرها (related).
+    message_template اختیاری است؛ متغیرهای {stage_fa} {request_title} {request_code}
+    {pause_duration} {threshold} در آن جای‌گذاری می‌شوند."""
+
+    __tablename__ = "alarm_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(150))
+    threshold_minutes: Mapped[int]  # آستانه توقف بر حسب دقیقه (روز×۱۴۴۰ + ساعت×۶۰) — از فرم منیجر
+    scope: Mapped[str] = mapped_column(String(10), default="related")  # all | related
+    message_template: Mapped[str] = mapped_column(Text, default="")  # متن دلخواه — خالی یعنی متن خودکار
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    creator: Mapped["User"] = relationship(foreign_keys=[created_by])
+
+
+class Alarm(Base):
+    """نمونه آلارم در باکس آلارم هر کاربر — هنگام فعال شدن قاعده به تک‌تک گیرنده‌ها فان‌اوت می‌شود.
+
+    هر کاربر فقط آلارم‌های خودش را می‌بیند و می‌تواند توقف موقت (snoozed_until) یا حذف کند؛
+    dedupe_key از (قاعده، درخواست، مرحله، لحظه توقف) ساخته می‌شود تا هر توقف حداکثر یک
+    آلارم برای هر گیرنده بسازد — حتی با پرس‌وجوی مکرر صندوق."""
+
+    __tablename__ = "alarms"
+    __table_args__ = (UniqueConstraint("user_id", "dedupe_key", name="uq_alarm_user_dedupe"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # گیرنده آلارم
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("alarm_rules.id"), nullable=True)  # قاعده مولد
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("work_requests.id"), nullable=True)  # درخواست مرتبط
+    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله مرتبط
+    title: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text, default="")
+    dedupe_key: Mapped[str] = mapped_column(String(150))
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # توقف موقت نمایش
+    # حذف نرم آلارم توسط کاربر — رکورد نگه داشته می‌شود تا موتور آلارم همان توقف در جریان را
+    # دوباره نسازد (ضدتکرار روی dedupe_key همه رکوردها از جمله حذف‌شده‌ها اعمال می‌شود)
+    is_deleted: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])
+    rule: Mapped["AlarmRule | None"] = relationship(foreign_keys=[rule_id])
+    request: Mapped["WorkRequest | None"] = relationship(foreign_keys=[request_id])

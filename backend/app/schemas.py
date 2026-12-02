@@ -272,5 +272,54 @@ class DeadlineOut(BaseModel):
     setter: Optional[UserOut] = None  # تعیین‌کننده مهلت زمانی (رابطه setter مدل) — حذف‌شده → null
     updated_at: datetime
 
+# ---------- آلارم‌ها — قواعد منیجر و باکس آلارم کاربران ----------
+
+
+class AlarmRuleIn(BaseModel):
+    """تعریف قاعده آلارم توسط منیجر — اگر توقف کار بیش از (روز + ساعت) طول بکشد آلارم داده می‌شود؛
+    scope: all = همه کاربران | related = کاربران مرتبط با آلارم (بخش متوقف‌شده + منیجرها)"""
+
+    title: str = Field(..., min_length=2, max_length=150)
+    days: int = Field(..., ge=0, le=365)
+    hours: int = Field(..., ge=0, le=23)
+    scope: Literal["all", "related"]
+    message_template: str = Field("", max_length=2000)
+    is_active: bool = True
+
+
+class AlarmRuleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    threshold_minutes: int
+    scope: str
+    message_template: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    creator: Optional[UserOut] = None
+
+
+class AlarmSnoozeIn(BaseModel):
+    """توقف موقت نمایش آلارم توسط کاربر صاحب آلارم — پس از پایان مدت، آلارم دوباره فعال می‌شود"""
+
+    minutes: int = Field(60, ge=5, le=1440)
+
+
+class AlarmOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    rule_id: Optional[int] = None
+    request_id: Optional[int] = None
+    stage: Optional[Section] = None
+    title: str
+    message: str
+    snoozed_until: Optional[datetime] = None
+    created_at: datetime
+    request_title: Optional[str] = None  # برای متن مرتبط و لینک به درخواست
+    request_code: Optional[int] = None
+
 # حل ارجاع فوروارد — RequestBrief به DeadlineOut (تعریف‌شده در پایین فایل) ارجاع می‌دهد
 RequestBrief.model_rebuild()

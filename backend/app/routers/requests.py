@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
+from ..alarm_engine import evaluate_pause_alarms
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
@@ -657,6 +658,7 @@ def resume_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = D
         raise HTTPException(status_code=400, detail="این تایمر متوقف نیست")
     now = naive_utcnow()
     elapsed = (now - dl.paused_at).total_seconds() / 60 if dl.paused_at else 0.0
+    evaluate_pause_alarms(db)  # توقف تازه تمام‌شده هنوز در حالت توقف است — موتور آلارم اگر از آستانه گذشته باشد آلارم می‌دهد
     dl.deadline_at = dl.deadline_at + timedelta(minutes=elapsed)
     dl.paused_minutes = round((dl.paused_minutes or 0.0) + elapsed, 2)
     dl.is_paused = False
