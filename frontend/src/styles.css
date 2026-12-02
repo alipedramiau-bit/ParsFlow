@@ -1576,6 +1576,11 @@ button.sschip.opt.sel {
   margin-top: 2px;
   white-space: nowrap;
 }
+/* چیپ تایمر معکوس داخل استپر — فشرده‌تر تا در ردیف زیر هر مرحله جا شود */
+.steptime .dlchip {
+  font-size: 0.7rem;
+  padding: 1px 8px;
+}
 .headbtns {
   display: flex;
   gap: 8px;

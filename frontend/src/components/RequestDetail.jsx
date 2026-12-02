@@ -19,6 +19,7 @@ import {
   hasSection,
   scoreBandColor,
 } from '../labels'
+import DeadlineChip from './DeadlineChip'
 
 const STAGE_SHORT = {
   initial: 'درخواست اولیه',
@@ -48,6 +49,15 @@ const STATE_META = Object.fromEntries(STAGE_STATES.map((s) => [s.key, s]))
 
 // شش بخش چرخه کار به کلید API ضرب‌الاجل — برای ردیف‌های کارت ضرب‌الاجل
 const DL_STAGES = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
+// کلید API ضرب‌الاجل برای هر مرحله استپر (مرحله تائید نهایی در API با کلید final شناخته می‌شود)
+const DL_STAGE_OF = {
+  initial: 'initial',
+  sales: 'sales',
+  warehouse: 'warehouse',
+  technical: 'technical',
+  finance: 'finance',
+  final_approval: 'final',
+}
 const DL_STATUS_TEXT = {
   running: 'در حال شمارش',
   paused: 'متوقف موقت',
@@ -408,17 +418,28 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تاریخ و ساعت ورود درخواست به آن بخش */}
+      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر معکوس ضرب‌الاجلِ همان مرحله (و در نبود آن، تاریخ و ساعت ورود درخواست به آن بخش) */}
       {stageIdx >= 0 ? (
         <div className="stepper card">
-          {STAGES.map((s, i) => (
-            <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
-              <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
-              <div className="steplabel">{STAGE_SHORT[s]}</div>
-              <div className="steptime">{stageEnter[s] ? fmtDate(stageEnter[s]) : '—'}</div>
-              <div className="connector" />
-            </div>
-          ))}
+          {STAGES.map((s, i) => {
+            const dl = deadlines.find((x) => x.stage === DL_STAGE_OF[s])
+            return (
+              <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
+                <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
+                <div className="steplabel">{STAGE_SHORT[s]}</div>
+                <div className="steptime">
+                  {dl ? (
+                    <DeadlineChip dl={dl} fetchMs={dlFetchAt} />
+                  ) : stageEnter[s] ? (
+                    fmtDate(stageEnter[s])
+                  ) : (
+                    '—'
+                  )}
+                </div>
+                <div className="connector" />
+              </div>
+            )
+          })}
         </div>
       ) : (
         <div className="muted center">چرخه کار به پایان رسیده است.</div>
