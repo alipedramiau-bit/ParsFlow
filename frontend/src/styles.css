@@ -1625,7 +1625,7 @@ button.sschip.opt.sel {
   color: #15803d;
 }
 
-/* ---------- ضرب‌الاجل مراحل و تایمر معکوس ---------- */
+/* ---------- مهلت زمانی مراحل و تایمر معکوس ---------- */
 .dlrows {
   display: flex;
   flex-direction: column;

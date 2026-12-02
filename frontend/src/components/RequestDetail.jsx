@@ -47,9 +47,9 @@ const STAGE_STATES = [
 ]
 const STATE_META = Object.fromEntries(STAGE_STATES.map((s) => [s.key, s]))
 
-// شش بخش چرخه کار به کلید API ضرب‌الاجل — برای ردیف‌های کارت ضرب‌الاجل
+// شش بخش چرخه کار به کلید API مهلت زمانی — برای ردیف‌های کارت مهلت زمانی
 const DL_STAGES = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
-// کلید API ضرب‌الاجل برای هر مرحله استپر (مرحله تائید نهایی در API با کلید final شناخته می‌شود)
+// کلید API مهلت زمانی برای هر مرحله استپر (مرحله تائید نهایی در API با کلید final شناخته می‌شود)
 const DL_STAGE_OF = {
   initial: 'initial',
   sales: 'sales',
@@ -91,7 +91,7 @@ export default function RequestDetail({ user, id, onBack }) {
   const [ssDraft, setSsDraft] = useState(null)
   const [ssBusy, setSsBusy] = useState(false)
 
-  // ضرب‌الاجل مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند
+  // مهلت زمانی مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند
   const [deadlines, setDeadlines] = useState([])
   const [dlFetchAt, setDlFetchAt] = useState(Date.now()) // زمان دریافت داده — برای جبران تاخیر شمارش
   const [dlDraft, setDlDraft] = useState(null)           // {stage, days, hours, note} فرم تعیین/ویرایش منیجر
@@ -180,7 +180,7 @@ export default function RequestDetail({ user, id, onBack }) {
     try {
       await api(url, { method: 'POST', body })
       setNote('')
-      reloadDeadlines() // با گذار به مرحله بعد، تایمر ضرب‌الاجل آن مرحله ممکن است شروع شود
+      reloadDeadlines() // با گذار به مرحله بعد، تایمر مهلت زمانی آن مرحله ممکن است شروع شود
       const ok = await load(false)
       if (ok) {
         setMsg(successMsg)
@@ -264,15 +264,15 @@ export default function RequestDetail({ user, id, onBack }) {
     }
   }
 
-  // ---------- ضرب‌الاجل مراحل ----------
+  // ---------- مهلت زمانی مراحل ----------
 
-  // تعیین/ویرایش ضرب‌الاجل یک مرحله بر حسب روز و ساعت — فقط منیجر
+  // تعیین/ویرایش مهلت زمانی یک مرحله بر حسب روز و ساعت — فقط منیجر
   async function saveDeadline() {
     const d = dlDraft
     const days = Number(d.days) || 0
     const hours = Number(d.hours) || 0
     if (days + hours <= 0) {
-      setError('مدت ضرب‌الاجل را وارد کنید — روز یا ساعت باید بیشتر از صفر باشد')
+      setError('مدت مهلت زمانی را وارد کنید — روز یا ساعت باید بیشتر از صفر باشد')
       return
     }
     setDlBusy(true)
@@ -281,7 +281,7 @@ export default function RequestDetail({ user, id, onBack }) {
     try {
       await api(`/requests/${id}/deadlines`, { method: 'POST', body: { stage: d.stage, days, hours, note: d.note || '' } })
       setDlDraft(null)
-      setMsg('ضرب‌الاجل با موفقیت ثبت شد')
+      setMsg('مهلت زمانی با موفقیت ثبت شد')
       await reloadDeadlines()
     } catch (e) {
       setError(e.message)
@@ -290,14 +290,14 @@ export default function RequestDetail({ user, id, onBack }) {
     }
   }
 
-  // حذف ضرب‌الاجل یک مرحله — فقط منیجر
+  // حذف مهلت زمانی یک مرحله — فقط منیجر
   async function removeDeadline(stage) {
-    if (!window.confirm('ضرب‌الاجل این مرحله حذف شود؟')) return
+    if (!window.confirm('مهلت زمانی این مرحله حذف شود؟')) return
     setDlBusy(true)
     setError('')
     try {
       await api(`/requests/${id}/deadlines/${stage}`, { method: 'DELETE' })
-      setMsg('ضرب‌الاجل حذف شد')
+      setMsg('مهلت زمانی حذف شد')
       await reloadDeadlines()
     } catch (e) {
       setError(e.message)
@@ -320,7 +320,7 @@ export default function RequestDetail({ user, id, onBack }) {
       await api(`/requests/${id}/deadlines/${d.stage}/${d.mode}`, { method: 'POST', body: { note: d.note.trim() } })
       setDlControl(null)
       await reloadDeadlines() // اول وضعیت تایمر تازه شود تا چیپ همین لحظه منجمد شود، بعد پیام موفقیت
-      setMsg(d.mode === 'pause' ? 'تایمر موقتاً متوقف شد — مدت توقف به انتهای ضرب‌الاجل اضافه می‌شود' : 'تایمر ادامه یافت')
+      setMsg(d.mode === 'pause' ? 'تایمر موقتاً متوقف شد — مدت توقف به انتهای مهلت زمانی اضافه می‌شود' : 'تایمر ادامه یافت')
     } catch (e) {
       setError(e.message)
     } finally {
@@ -429,7 +429,7 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر معکوس ضرب‌الاجلِ همان مرحله (و در نبود آن، تاریخ و ساعت ورود درخواست به آن بخش) */}
+      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر معکوس مهلت زمانیِ همان مرحله (و در نبود آن، تاریخ و ساعت ورود درخواست به آن بخش) */}
       {stageIdx >= 0 ? (
         <div className="stepper card">
           {STAGES.map((s, i) => {
@@ -600,11 +600,11 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* ضرب‌الاجل مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند */}
+      {/* مهلت زمانی مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند */}
       <div className="card dlcard">
-        <h2>ضرب‌الاجل مراحل و تایمر معکوس</h2>
+        <h2>مهلت زمانی مراحل و تایمر معکوس</h2>
         <p className="muted small">
-          منیجر برای هر مرحله مدت زمان (روز و ساعت) تعیین می‌کند؛ تایمر مرحله جاری بلافاصله شروع می‌شود و تایمر مراحل آینده با ورود درخواست به آن مرحله خودکار فعال می‌گردد. کاربران هر بخش می‌توانند تایمر را با ثبت دلیل موقتاً متوقف یا دوباره ادامه دهند — مدت هر توقف به انتهای ضرب‌الاجل اضافه می‌شود و در تاریخچه ثبت می‌ماند.
+          منیجر برای هر مرحله مدت زمان (روز و ساعت) تعیین می‌کند؛ تایمر مرحله جاری بلافاصله شروع می‌شود و تایمر مراحل آینده با ورود درخواست به آن مرحله خودکار فعال می‌گردد. کاربران هر بخش می‌توانند تایمر را با ثبت دلیل موقتاً متوقف یا دوباره ادامه دهند — مدت هر توقف به انتهای مهلت زمانی اضافه می‌شود و در تاریخچه ثبت می‌ماند.
         </p>
         <div className="dlrows">
           {DL_STAGES.map((sec) => {
@@ -628,7 +628,7 @@ export default function RequestDetail({ user, id, onBack }) {
                         {dl.paused_minutes > 0 && <span className="muted small">جمع توقف‌ها: {faDigits(Math.round(dl.paused_minutes))} دقیقه</span>}
                       </>
                     ) : (
-                      <span className="muted small">ضرب‌الاجلی تعیین نشده است</span>
+                      <span className="muted small">مهلت زمانی تعیین نشده است</span>
                     )}
                   </div>
                   <div className="dlactions">
@@ -639,7 +639,7 @@ export default function RequestDetail({ user, id, onBack }) {
                           disabled={dlBusy}
                           onClick={() => setDlDraft({ stage: sec, days: dl ? Math.floor(dl.duration_minutes / 1440) : '', hours: dl ? Math.round((dl.duration_minutes % 1440) / 60) : '', note: '' })}
                         >
-                          {dl ? 'ویرایش ضرب‌الاجل' : 'تعیین ضرب‌الاجل'}
+                          {dl ? 'ویرایش مهلت زمانی' : 'تعیین مهلت زمانی'}
                         </button>
                         {dl && (
                           <button className="btn small danger" disabled={dlBusy} onClick={() => removeDeadline(sec)}>
@@ -676,14 +676,14 @@ export default function RequestDetail({ user, id, onBack }) {
                     </div>
                     <input
                       className="dlnote"
-                      placeholder="توضیح ضرب‌الاجل (اختیاری)…"
+                      placeholder="توضیح مهلت زمانی (اختیاری)…"
                       maxLength={1000}
                       value={dlDraft.note}
                       onChange={(e) => setDlDraft({ ...dlDraft, note: e.target.value })}
                     />
                     <div className="formactions">
                       <button className="btn primary" disabled={dlBusy} onClick={saveDeadline}>
-                        {deadlines.some((x) => x.stage === dlDraft.stage) ? 'ثبت ویرایش' : 'ثبت ضرب‌الاجل'}
+                        {deadlines.some((x) => x.stage === dlDraft.stage) ? 'ثبت ویرایش' : 'ثبت مهلت زمانی'}
                       </button>
                       <button className="btn ghost" disabled={dlBusy} onClick={() => setDlDraft(null)}>
                         انصراف

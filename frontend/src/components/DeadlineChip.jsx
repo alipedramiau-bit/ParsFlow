@@ -1,6 +1,6 @@
 import { fmtCountdown } from '../labels'
 
-/** چیپ تایمر معکوس ضرب‌الاجل — نسخه فشرده برای جدول‌ها؛ شمارش هر ثانیه با re-render والد به‌روز می‌شود
+/** چیپ تایمر معکوس مهلت زمانی — نسخه فشرده برای جدول‌ها؛ شمارش هر ثانیه با re-render والد به‌روز می‌شود
  * dl: آبجکت current_deadline از API (null یعنی تعیین نشده)؛ fetchMs: زمان دریافت داده از سرور برای جبران تاخیر */
 export default function DeadlineChip({ dl, fetchMs }) {
   if (!dl) return <span className="dlchip dl-none">—</span>

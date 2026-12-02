@@ -73,10 +73,10 @@ export const ACTION_LABELS = {
   final: 'تائید نهایی',
   reject: 'رد درخواست',
   stage_state: 'ثبت وضعیت مرحله',
-  deadline_set: 'تعیین ضرب‌الاجل',
+  deadline_set: 'تعیین مهلت زمانی',
   deadline_paused: 'توقف موقت تایمر',
   deadline_resumed: 'ادامه تایمر',
-  deadline_removed: 'حذف ضرب‌الاجل',
+  deadline_removed: 'حذف مهلت زمانی',
 }
 
 /** تبدیل ارقام لاتین به فارسی */
@@ -85,7 +85,7 @@ export function faDigits(str) {
   return String(str).replace(/[0-9]/g, (d) => FA_DIGITS[Number(d)])
 }
 
-/** شمارش معکوس به شکل «۲ روز + ۱۲:۳۰:۰۵» — منفی یعنی از ضرب‌الاجل گذشته است */
+/** شمارش معکوس به شکل «۲ روز + ۱۲:۳۰:۰۵» — منفی یعنی از مهلت زمانی گذشته است */
 export function fmtCountdown(sec) {
   if (sec === null || sec === undefined) return '—'
   const neg = sec < 0

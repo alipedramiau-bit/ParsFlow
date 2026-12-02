@@ -32,7 +32,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
   const [showSectionReport, setShowSectionReport] = useState(false)
   const fetchAtRef = useRef(Date.now()) // زمان آخرین دریافت داده — برای جبران تاخیر شمارش معکوس
 
-  // تیک هر ثانیه — شمارش معکوس ضرب‌الاجل‌ها روی صفحه زنده به‌روز می‌شود
+  // تیک هر ثانیه — شمارش معکوس مهلت زمانی‌ها روی صفحه زنده به‌روز می‌شود
   const [, setTick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => setTick((x) => x + 1), 1000)
@@ -147,7 +147,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
                 <th>سازمان</th>
                 <th>اولویت</th>
                 <th>وضعیت / بخش جاری</th>
-                <th>ضرب‌الاجل مرحله جاری</th>
+                <th>مهلت زمانی مرحله جاری</th>
                 <th>برآورد هزینه</th>
                 <th>ثبت‌کننده</th>
                 <th>آخرین تغییر</th>
