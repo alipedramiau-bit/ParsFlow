@@ -1703,6 +1703,15 @@ button.sschip.opt.sel {
   flex-direction: column;
   gap: 10px;
 }
+/* فرم توقف/ویرایش که زیر ردیف همان مرحله باز می‌شود */
+.dlrows .dlform {
+  margin: 10px 0 16px;
+}
+.dlrow.openform {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
 .dlduration {
   display: flex;
   gap: 16px;

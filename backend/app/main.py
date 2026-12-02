@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import JSON, inspect, text
 from sqlalchemy.schema import CreateColumn
 
@@ -177,8 +176,19 @@ def health():
 
 
 # اگر فرانت‌اند بیلد شده باشد، همان بک‌اند سرو می‌کند (استقرار تک‌سرویسی)
+# مسیرهای عمقی SPA (مثل /requests/9) هم بعد از refresh به index.html برمی‌گردند — بدون خطای 404
 if config.FRONTEND_DIST.exists():
-    app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIST), html=True), name="frontend")
+    from fastapi.responses import FileResponse
+
+    _dist = config.FRONTEND_DIST.resolve()
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str):
+        candidate = (_dist / full_path).resolve()
+        # فایل استاتیک واقعی داخل dist (assetهای هش‌دار) مستقیم سرو می‌شود؛ بقیه به SPA می‌روند
+        if full_path and candidate.is_file() and str(candidate).startswith(str(_dist) + "/"):
+            return FileResponse(candidate)
+        return FileResponse(_dist / "index.html")
 
 # اجرای مستقیم: python -m app.main (از پوشه backend) — پورت مرجع ۸۰۰۳
 if __name__ == "__main__":
