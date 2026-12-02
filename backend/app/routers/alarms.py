@@ -4,6 +4,8 @@
 داده شود و آلارم به همه کاربران برود یا فقط کاربران مرتبط با آلارم.
 صندوق: هر کاربر فقط آلارم‌های فعال خودش را می‌بیند (آلارم‌های در حال توقف موقت نمایش
 داده نمی‌شوند) و می‌تواند توقف موقت (snooze) یا حذف آلارم‌های مربوط به خود را انجام دهد.
+modal_interval_minutes هر قاعده تعیین می‌کند مودال آلارم در طول نشست هر چند دقیقه/ساعت
+دوباره روی صفحه کاربر بیاید (۰ = فقط در لحظه ورود).
 هر پرس‌وجوی صندوق، موتور آلارم را هم اجرا می‌کند تا توقف‌های در جریان که از آستانه گذشته‌اند
 بدون تاخیر آلارم بدهند."""
 from datetime import timedelta
@@ -27,11 +29,11 @@ def _require_manager(user: User) -> None:
 
 def _active_alarms(db: Session, user: User) -> list[Alarm]:
     """آلارم‌های فعال کاربر — تازه‌ترین اول؛ آلارم در حال توقف موقت فعلاً نمایش داده نمی‌شود
-    و آلارم‌های حذف‌شده (حذف نرم) برای همیشه از باکس می‌روند"""
+    و آلارم‌های حذف‌شده (حذف نرم) برای همیشه از باکس می‌روند؛ قاعده مولد هم برای بازه نمایش مودال می‌آید"""
     now = naive_utcnow()
     return (
         db.query(Alarm)
-        .options(selectinload(Alarm.request))
+        .options(selectinload(Alarm.request), selectinload(Alarm.rule))
         .filter(
             Alarm.user_id == user.id,
             Alarm.is_deleted.is_(False),
@@ -43,11 +45,14 @@ def _active_alarms(db: Session, user: User) -> list[Alarm]:
 
 
 def _out(alarm: Alarm) -> AlarmOut:
-    """خروجی با عنوان و کد درخواست مرتبط — برای لینک به درخواست در باکس آلارم"""
+    """خروجی با عنوان و کد درخواست مرتبط + بازه نمایش دوباره مودال طبق قاعده مولد —
+    قاعده حذف‌شده → None یعنی مودال فقط در لحظه ورود نمایش داده می‌شود"""
     o = AlarmOut.model_validate(alarm)
     if alarm.request:
         o.request_title = alarm.request.title
         o.request_code = alarm.request.code
+    if alarm.rule:
+        o.modal_interval_minutes = alarm.rule.modal_interval_minutes
     return o
 
 
@@ -85,6 +90,7 @@ def create_rule(body: AlarmRuleIn, user: User = Depends(get_current_user), db: S
         scope=body.scope,
         message_template=body.message_template.strip(),
         is_active=body.is_active,
+        modal_interval_minutes=body.interval_hours * 60 + body.interval_minutes,
         created_by=user.id,
     )
     db.add(rule)
@@ -113,6 +119,7 @@ def update_rule(
     rule.scope = body.scope
     rule.message_template = body.message_template.strip()
     rule.is_active = body.is_active
+    rule.modal_interval_minutes = body.interval_hours * 60 + body.interval_minutes
     db.commit()
     db.refresh(rule)
     return rule

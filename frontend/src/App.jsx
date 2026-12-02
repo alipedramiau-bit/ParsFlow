@@ -22,7 +22,8 @@ export default function App() {
   const [unread, setUnread] = useState(0)
   const [alarmList, setAlarmList] = useState([])          // آلارم‌های فعال من — باکس و مودال ورود
   const [alarmModalOpen, setAlarmModalOpen] = useState(false) // مودال آلارم در لحظه ورود
-  const alarmEntrySeen = useRef(false)                    // مودال ورود فقط یک‌بار در هر ورود باز می‌شود
+  const alarmEntrySeen = useRef(false)  // مودال ورود فقط یک‌بار در هر ورود باز می‌شود
+  const alarmLastShown = useRef(0)      // آخرین لحظه نمایش مودال — مبنا برای بازه نمایش دوباره طبق تعریف ادمین
   const [sessionNotice, setSessionNotice] = useState('')
 
   // خروج با پیام روی صفحه ورود
@@ -79,11 +80,14 @@ export default function App() {
     }
   }, [user, view])
 
-  // باکس آلارم — آلارم‌های فعال کاربر؛ در اولین بارگذاری پس از ورود، اگر آلارم فعال داشت
-  // مودال آلارم قبل از همه‌چیز روی صفحه نمایش داده می‌شود؛ بعد از آن فقط زنگ آلارم باج می‌گیرد
+  // باکس آلارم — آلارم‌های فعال کاربر؛ در لحظه ورود، اگر آلارم فعال داشت مودال آلارم قبل از
+  // همه‌چیز روی صفحه نمایش داده می‌شود. بازه «نمایش دوباره مودال» از تعریف قاعده آلارم می‌آید
+  // (کمترین بازه بین آلارم‌های فعال): در طول نشست تا وقتی آلارم فعال دارد، مودال هر بار پس از
+  // آن بازه دوباره ظاهر می‌شود؛ بازه صفر یعنی فقط در لحظه ورود. بستن دستی کاربر شمارش را از نو شروع می‌کند
   useEffect(() => {
     if (!user) {
       alarmEntrySeen.current = false
+      alarmLastShown.current = 0
       setAlarmList([])
       return
     }
@@ -93,9 +97,20 @@ export default function App() {
         .then((list) => {
           if (stop) return
           setAlarmList(list)
+          const now = Date.now()
           if (!alarmEntrySeen.current) {
             alarmEntrySeen.current = true
-            if (list.length > 0) setAlarmModalOpen(true)
+            if (list.length > 0) {
+              alarmLastShown.current = now
+              setAlarmModalOpen(true)
+            }
+            return
+          }
+          const intervals = list.map((a) => Number(a.modal_interval_minutes) || 0).filter((v) => v > 0)
+          const intervalMin = intervals.length ? Math.min(...intervals) : 0
+          if (intervalMin && list.length > 0 && now - alarmLastShown.current >= intervalMin * 60000) {
+            alarmLastShown.current = now
+            setAlarmModalOpen(true)
           }
         })
         .catch(() => {})
@@ -219,14 +234,18 @@ export default function App() {
         </div>
       </header>
       <main className="content">{page}</main>
-      {/* مودال آلارم فعال در لحظه ورود — اول روی صفحه نمایش داده می‌شود، پیش از هر کار دیگری */}
+      {/* مودال آلارم فعال — در لحظه ورود و سپس طبق بازه تعریف‌شده در قاعده ادمین روی صفحه می‌آید */}
       {alarmModalOpen && alarmList.length > 0 && (
         <AlarmEntryModal
           alarms={alarmList}
           onChanged={reloadAlarms}
-          onClose={() => setAlarmModalOpen(false)}
+          onClose={() => {
+            setAlarmModalOpen(false)
+            alarmLastShown.current = Date.now() // بستن دستی کاربر — شمارش بازه از نو
+          }}
           onOpenRequest={(id) => {
             setAlarmModalOpen(false)
+            alarmLastShown.current = Date.now()
             setView({ name: 'detail', id })
           }}
         />

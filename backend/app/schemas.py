@@ -277,13 +277,17 @@ class DeadlineOut(BaseModel):
 
 class AlarmRuleIn(BaseModel):
     """تعریف قاعده آلارم توسط منیجر — اگر توقف کار بیش از (روز + ساعت) طول بکشد آلارم داده می‌شود؛
-    scope: all = همه کاربران | related = کاربران مرتبط با آلارم (بخش متوقف‌شده + منیجرها)"""
+    scope: all = همه کاربران | related = کاربران مرتبط با آلارم (بخش متوقف‌شده + منیجرها)؛
+    interval_hours + interval_minutes: بازه نمایش دوباره مودال آلارم روی صفحه کاربر در طول نشست —
+    صفر هر دو یعنی مودال فقط در لحظه ورود نمایش داده شود"""
 
     title: str = Field(..., min_length=2, max_length=150)
     days: int = Field(..., ge=0, le=365)
     hours: int = Field(..., ge=0, le=23)
     scope: Literal["all", "related"]
     message_template: str = Field("", max_length=2000)
+    interval_hours: int = Field(0, ge=0, le=23)
+    interval_minutes: int = Field(0, ge=0, le=59)
     is_active: bool = True
 
 
@@ -295,6 +299,7 @@ class AlarmRuleOut(BaseModel):
     threshold_minutes: int
     scope: str
     message_template: str
+    modal_interval_minutes: int  # بازه نمایش دوباره مودال بر حسب دقیقه — ۰ = فقط لحظه ورود
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -320,6 +325,7 @@ class AlarmOut(BaseModel):
     created_at: datetime
     request_title: Optional[str] = None  # برای متن مرتبط و لینک به درخواست
     request_code: Optional[int] = None
+    modal_interval_minutes: Optional[int] = None  # بازه نمایش دوباره مودال طبق قاعده مولد — None/۰ = فقط لحظه ورود
 
 # حل ارجاع فوروارد — RequestBrief به DeadlineOut (تعریف‌شده در پایین فایل) ارجاع می‌دهد
 RequestBrief.model_rebuild()

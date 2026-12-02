@@ -288,7 +288,9 @@ class AlarmRule(Base):
     scope تعیین می‌کند آلارم به همه کاربران برود (all) یا فقط کاربران مرتبط با آلارم —
     یعنی کاربران همان بخشِ متوقف‌شده به‌همراه منیجرها (related).
     message_template اختیاری است؛ متغیرهای {stage_fa} {request_title} {request_code}
-    {pause_duration} {threshold} در آن جای‌گذاری می‌شوند."""
+    {pause_duration} {threshold} در آن جای‌گذاری می‌شوند.
+    modal_interval_minutes بازه نمایش دوباره مودال آلارم روی صفحه کاربر بر حسب دقیقه است —
+    ۰ یعنی مودال فقط در لحظه ورود کاربر نمایش داده شود (رفتار پیش‌فرض)."""
 
     __tablename__ = "alarm_rules"
 
@@ -298,6 +300,7 @@ class AlarmRule(Base):
     scope: Mapped[str] = mapped_column(String(10), default="related")  # all | related
     message_template: Mapped[str] = mapped_column(Text, default="")  # متن دلخواه — خالی یعنی متن خودکار
     is_active: Mapped[bool] = mapped_column(default=True)
+    modal_interval_minutes: Mapped[int] = mapped_column(default=0)  # بازه نمایش دوباره مودال (ساعت×۶۰ + دقیقه) — ۰ = فقط لحظه ورود
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

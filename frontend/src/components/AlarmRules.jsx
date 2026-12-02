@@ -2,7 +2,16 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { faDigits } from '../labels'
 
-const EMPTY_RULE = { title: '', days: '', hours: 1, scope: 'related', message_template: '', is_active: true }
+const EMPTY_RULE = {
+  title: '',
+  days: '',
+  hours: 1,
+  scope: 'related',
+  message_template: '',
+  interval_hours: 0,
+  interval_minutes: 0,
+  is_active: true,
+}
 
 function thresholdText(minutes) {
   const days = Math.floor(minutes / 1440)
@@ -11,6 +20,16 @@ function thresholdText(minutes) {
   if (days) parts.push(`${faDigits(days)} روز`)
   if (hours) parts.push(`${faDigits(hours)} ساعت`)
   return parts.join(' و ') || `${faDigits(minutes)} دقیقه`
+}
+
+/** متن بازه نمایش دوباره مودال — صفر یعنی مودال فقط در لحظه ورود کاربر */
+function intervalText(minutes) {
+  const m = Number(minutes) || 0
+  if (m <= 0) return 'فقط لحظه ورود'
+  if (m < 60) return `هر ${faDigits(m)} دقیقه`
+  const h = Math.floor(m / 60)
+  const rest = m % 60
+  return `هر ${faDigits(h)} ساعت` + (rest ? ` و ${faDigits(rest)} دقیقه` : '')
 }
 
 /** بخش تعریف آلارم — فقط ادمین سامانه (منیجر): گروه آلارم با آستانه توقف، گیرنده‌ها و متن */
@@ -39,13 +58,22 @@ export default function AlarmRules() {
     setError('')
     setMsg('')
     try {
-      const body = { ...form, days: Number(form.days) || 0, hours: Number(form.hours) || 0 }
+      const body = {
+        ...form,
+        days: Number(form.days) || 0,
+        hours: Number(form.hours) || 0,
+        interval_hours: Number(form.interval_hours) || 0,
+        interval_minutes: Number(form.interval_minutes) || 0,
+      }
+      const intervalMin = body.interval_hours * 60 + body.interval_minutes
       if (editingId) {
         await api(`/alarms/rules/${editingId}`, { method: 'PATCH', body })
-        setMsg(`قاعده «${body.title}» ویرایش شد`)
+        setMsg(`قاعده «${body.title}» ویرایش شد — بازه نمایش مودال: ${intervalText(intervalMin)}`)
       } else {
         await api('/alarms/rules', { method: 'POST', body })
-        setMsg(`گروه آلارم «${body.title}» تعریف شد — از این پس توقف کار بیش از ${thresholdText(body.days * 1440 + body.hours * 60)} آلارم می‌دهد`)
+        setMsg(
+          `گروه آلارم «${body.title}» تعریف شد — توقف کار بیش از ${thresholdText(body.days * 1440 + body.hours * 60)} آلارم می‌دهد و مودال آن ${intervalText(intervalMin)} روی صفحه کاربر می‌آید`,
+        )
       }
       setForm(EMPTY_RULE)
       setEditingId(null)
@@ -66,7 +94,16 @@ export default function AlarmRules() {
       const hours = Math.round((rule.threshold_minutes % 1440) / 60)
       await api(`/alarms/rules/${rule.id}`, {
         method: 'PATCH',
-        body: { title: rule.title, days, hours, scope: rule.scope, message_template: rule.message_template, is_active: !rule.is_active },
+        body: {
+          title: rule.title,
+          days,
+          hours,
+          scope: rule.scope,
+          message_template: rule.message_template,
+          interval_hours: Math.floor((rule.modal_interval_minutes || 0) / 60),
+          interval_minutes: (rule.modal_interval_minutes || 0) % 60,
+          is_active: !rule.is_active,
+        },
       })
       setMsg(rule.is_active ? `قاعده «${rule.title}» غیرفعال شد — دیگر آلارم نمی‌دهد` : `قاعده «${rule.title}» فعال شد`)
       await load()
@@ -101,7 +138,7 @@ export default function AlarmRules() {
     <div className="card">
       <h2>{editingId ? 'ویرایش قاعده آلارم' : 'تعریف آلارم'}</h2>
       <p className="muted small">
-        ادمین سامانه گروه‌های آلارم را اینجا تعریف می‌کند: اگر توقف کار یک مرحله (توقف موقت تایمر مهلت زمانی) بیش از آستانه تعیین‌شده طول بکشد، آلارم با متن مناسب در باکس آلارم گیرنده‌ها نمایش داده می‌شود — در لحظه ورود کاربر به سامانه، مودال آلارم اول روی صفحه می‌آید و کاربر می‌تواند آلارم‌های خودش را موقتاً متوقف یا حذف کند. در هر قاعده مشخص می‌شود آلارم به همه کاربران برود یا فقط کاربران مرتبط با آلارم (کاربران همان بخش متوقف‌شده + منیجرها).
+        ادمین سامانه گروه‌های آلارم را اینجا تعریف می‌کند: اگر توقف کار یک مرحله (توقف موقت تایمر مهلت زمانی) بیش از آستانه تعیین‌شده طول بکشد، آلارم با متن مناسب در باکس آلارم گیرنده‌ها نمایش داده می‌شود — در لحظه ورود کاربر به سامانه، مودال آلارم اول روی صفحه می‌آید و کاربر می‌تواند آلارم‌های خودش را موقتاً متوقف یا حذف کند. در هر قاعده مشخص می‌شود آلارم به همه کاربران برود یا فقط کاربران مرتبط با آلارم (کاربران همان بخش متوقف‌شده + منیجرها) و همچنین بازه نمایش دوباره مودال روی صفحه کاربر: در طول نشست، تا وقتی کاربر آلارم فعال دارد، مودال هر بار پس از این بازه دوباره ظاهر می‌شود (۰ یعنی فقط در لحظه ورود).
       </p>
       {error && <div className="formerror">{error}</div>}
       {msg && <div className="formmsg">{msg}</div>}
@@ -133,6 +170,29 @@ export default function AlarmRules() {
               <option value="all">همه کاربران</option>
             </select>
           </label>
+          <label>
+            بازه نمایش دوباره مودال روی صفحه کاربر (ساعت)
+            <input
+              type="number"
+              min="0"
+              max="23"
+              value={form.interval_hours}
+              onChange={(e) => setForm({ ...form, interval_hours: e.target.value })}
+            />
+          </label>
+          <label>
+            (دقیقه)
+            <input
+              type="number"
+              min="0"
+              max="59"
+              value={form.interval_minutes}
+              onChange={(e) => setForm({ ...form, interval_minutes: e.target.value })}
+            />
+          </label>
+        </div>
+        <div className="muted small alarmpad">
+          بازه نمایش مودال: در طول نشست، تا وقتی کاربر آلارم فعال دارد، مودال هر بار پس از این بازه دوباره روی صفحه ظاهر می‌شود — مثلاً ۰ ساعت و ۳۰ دقیقه یعنی هر ۳۰ دقیقه؛ ۰ و ۰ یعنی فقط در لحظه ورود.
         </div>
         <label>
           متن آلارم (اختیاری — خالی یعنی متن خودکار مرتبط با توقف)
@@ -179,6 +239,7 @@ export default function AlarmRules() {
               <th>عنوان</th>
               <th>آستانه توقف</th>
               <th>گیرنده</th>
+              <th>نمایش مودال</th>
               <th>متن</th>
               <th>وضعیت</th>
               <th>اقدام</th>
@@ -191,6 +252,7 @@ export default function AlarmRules() {
                 <td className="strong">{r.title}</td>
                 <td>توقف بیش از {thresholdText(r.threshold_minutes)}</td>
                 <td>{r.scope === 'all' ? 'همه کاربران' : 'کاربران مرتبط'}</td>
+                <td>{intervalText(r.modal_interval_minutes)}</td>
                 <td className="small">{r.message_template ? 'قالب دلخواه' : 'متن خودکار'}</td>
                 <td>
                   <span className={`badge ${r.is_active ? 'onbadge' : 'offbadge'}`}>{r.is_active ? 'فعال' : 'غیرفعال'}</span>
@@ -206,6 +268,8 @@ export default function AlarmRules() {
                         hours: Math.round((r.threshold_minutes % 1440) / 60),
                         scope: r.scope,
                         message_template: r.message_template,
+                        interval_hours: Math.floor((r.modal_interval_minutes || 0) / 60),
+                        interval_minutes: (r.modal_interval_minutes || 0) % 60,
                         is_active: r.is_active,
                       })
                       window.scrollTo({ top: 0, behavior: 'smooth' })

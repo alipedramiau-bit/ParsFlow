@@ -177,7 +177,8 @@ app.include_router(admin.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "wparsa"}
+    """سلامت سرور + نسخه جاری — برای نمایش در رابط کاربری و سازگاری نسخه پشتیبان"""
+    return {"status": "ok", "app": "wparsa", "version": config.APP_VERSION}
 
 
 # اگر فرانت‌اند بیلد شده باشد، همان بک‌اند سرو می‌کند (استقرار تک‌سرویسی)
