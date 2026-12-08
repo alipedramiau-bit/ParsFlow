@@ -15,7 +15,9 @@ class UserOut(BaseModel):
     full_name: str
     role: Role
     is_active: bool
-    sections: list[str] = []  # کلید بخش‌های ثابت + کلید واحدهای سفارشی («unit:{id}»)
+    sections: list[str] = []  # دسترسی مستقیم — کلید بخش ثابت یا واحد سفارشی («unit:{id}»)
+    groups: list[int] = []    # گروه‌های کاری تعیین‌شده — دسترسی مراحل از تعریف گروه می‌آید
+    effective_sections: list[str] = []  # دسترسی مؤثر (مستقیم + مراحل گروه‌های کاری) — در روتر از access.py محاسبه می‌شود
     phone: Optional[str] = None
     email: Optional[str] = None
 
@@ -28,6 +30,7 @@ class UserCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     role: str = Field("user", max_length=20)  # user | manager — اعتبارسنجی در روتر
     sections: list[str] = []  # کلید بخش‌ها/واحدها — اعتبارسنجی در روتر
+    groups: list[int] = []    # شناسه گروه‌های کاری — اعتبارسنجی در روتر
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
     email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
 
@@ -37,9 +40,18 @@ class UserUpdate(BaseModel):
     password: Optional[str] = Field(None, min_length=6, max_length=128)
     role: Optional[str] = Field(None, max_length=20)  # user | manager — اعتبارسنجی در روتر
     sections: Optional[list[str]] = None  # کلید بخش‌ها/واحدها — اعتبارسنجی در روتر
+    groups: Optional[list[int]] = None    # شناسه گروه‌های کاری — اعتبارسنجی در روتر
     is_active: Optional[bool] = None
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
     email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
+
+
+class ChangePasswordIn(BaseModel):
+    """تغییر رمز توسط خود کاربر — رمز فعلی برای تأیید هویت الزامی است؛
+    رمز جدید ۶ تا ۱۲۸ نویسه و نباید با رمز فعلی یکسان باشد"""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
 
 
 class TokenOut(BaseModel):

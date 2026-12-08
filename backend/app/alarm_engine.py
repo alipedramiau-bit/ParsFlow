@@ -11,6 +11,8 @@
 - POST /requests/{rid}/deadlines/{stage}/resume: پیش از ادامه تایمر، توقف تازه تمام‌شده بررسی می‌شود
 """
 from sqlalchemy.orm import Session, selectinload
+
+from .access import effective_stage_keys, group_stage_map
 from .models import Alarm, AlarmRule, Role, Section, StageDeadline, StageUnit, User, WorkRequest, naive_utcnow, parse_stage_key
 
 SECTION_FA = {
@@ -67,7 +69,10 @@ def _recipients_for(db: Session, rule: AlarmRule, stage_key: str) -> list[User]:
     if rule.scope == "all":
         return base.all()
     users = base.filter(User.role == Role.manager).all()
-    users += base.filter(User.role == Role.user, User.sections.contains([stage_key])).all()
+    gmap = group_stage_map(db)
+    for u in base.filter(User.role == Role.user).all():
+        if stage_key in effective_stage_keys(u, gmap):  # دسترسی مؤثر: مستقیم یا از راه گروه کاری
+            users.append(u)
     seen, out = set(), []
     for u in users:
         if u.id not in seen:

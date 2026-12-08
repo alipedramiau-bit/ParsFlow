@@ -2104,3 +2104,47 @@ button.sschip.opt.sel {
     flex-wrap: wrap;
   }
 }
+
+/* ---------- تغییر رمز عبور توسط خود کاربر ---------- */
+.pwoverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 90;
+  padding: 16px;
+}
+.pwmodal {
+  background: #fff;
+  border-radius: 14px;
+  padding: 18px 20px;
+  width: min(420px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: 0 20px 60px rgba(2, 6, 23, 0.35);
+}
+.pwhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.pwhead h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.pwclose {
+  border: none;
+  background: transparent;
+  font-size: 1rem;
+  cursor: pointer;
+  color: #64748b;
+}
+/* نشان گروه‌های کاری کاربران در جدول */
+.sbadge.groupbadge {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}

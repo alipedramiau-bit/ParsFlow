@@ -1,9 +1,15 @@
 """مدیریت کاربران توسط منیجر: تعریف کاربر و **مدیر سامانه جدید**، ویرایش، غیرفعال‌سازی و حذف —
 حذف کاربر دارای داده «حذف نرم» است: حساب از فهرست‌ها و ورود خارج می‌شود ولی همه رکوردهای
-ثبت‌شده او (درخواست‌ها، اقدام‌ها، پیام‌ها، امتیازها) با نام خودش حفظ می‌مانند و قابل بازگشت است."""
+ثبت‌شده او (درخواست‌ها، اقدام‌ها، پیام‌ها، امتیازها) با نام خودش حفظ می‌مانند و قابل بازگشت است.
+
+دسترسی کاربر (از نسخه ۱٫۱۴) از دو منبع تشکیل می‌شود: دسترسی مستقیم به کلیدهای مرحله
+(``sections``) و **گروه‌های کاری** (``groups`` — شناسه گروه‌های مراحل) که کلیدهای مراحلشان
+به‌صورت زنده از تعریف گروه می‌آید؛ خروجی همه اندپوینت‌های این روتر شامل ``effective_sections``
+(اتحاد این دو) است تا فرانت‌اند بدون محاسبه، دسترسی مؤثر را بداند."""
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from ..access import effective_stage_keys, group_stage_map
 from ..auth import hash_password, require_sections
 from ..database import get_db
 from ..models import (
@@ -13,6 +19,7 @@ from ..models import (
     MIDDLE_SECTION_KEYS,
     Role,
     Section,
+    StageGroup,
     StageLog,
     StageScore,
     StageUnit,
@@ -47,6 +54,39 @@ def _validate_section_keys(db: Session, keys) -> list[str]:
         if key not in out:
             out.append(key)
     return out
+
+
+def _validate_group_ids(db: Session, ids) -> list[int]:
+    """اعتبارسنجی گروه‌های کاری کاربر — هر شناسه باید گروه مراحل موجود باشد، بدون تکرار"""
+    out: list[int] = []
+    for raw in ids or []:
+        try:
+            gid = int(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="شناسه گروه کاری باید عدد باشد")
+        if db.get(StageGroup, gid) is None:
+            raise HTTPException(status_code=400, detail=f"گروه کاری با شناسه {gid} یافت نشد — شاید حذف شده باشد")
+        if gid not in out:
+            out.append(gid)
+    return out
+
+
+def _user_out(db: Session, target: User) -> UserOut:
+    """خروجی کاربر با دسترسی مؤثر — برای منیجر همیشه خالی (نقشش همه‌جا مجاز است)"""
+    is_manager = target.role == Role.manager
+    group_map = group_stage_map(db)
+    return UserOut(
+        id=target.id,
+        username=target.username,
+        full_name=target.full_name,
+        role=target.role,
+        is_active=target.is_active,
+        sections=[] if is_manager else (target.sections or []),
+        groups=[] if is_manager else (target.groups or []),
+        effective_sections=[] if is_manager else effective_stage_keys(target, group_map),
+        phone=target.phone,
+        email=target.email,
+    )
 
 
 def _get_user(db: Session, uid: int) -> User:
@@ -84,14 +124,16 @@ def _data_counts(db: Session, target: User) -> dict:
 
 @router.get("", response_model=list[UserOut])
 def list_users(user: User = Depends(require_sections()), db: Session = Depends(get_db)):
-    """فهرست کاربران فعال حاضر (بدون حذف‌شده‌ها) همراه با نقش و بخش‌های مجاز — فقط منیجر"""
-    return db.query(User).filter(User.is_deleted.is_(False)).order_by(User.id).all()
+    """فهرست کاربران فعال حاضر (بدون حذف‌شده‌ها) با نقش، دسترسی مستقیم، گروه‌های کاری و دسترسی مؤثر — فقط منیجر"""
+    users = db.query(User).filter(User.is_deleted.is_(False)).order_by(User.id).all()
+    return [_user_out(db, u) for u in users]
 
 
 @router.get("/deleted", response_model=list[UserOut])
 def list_deleted_users(user: User = Depends(require_sections()), db: Session = Depends(get_db)):
     """فهرست کاربران حذف‌شده (حذف نرم) — رکوردهای آن‌ها با نامشان در سامانه حفظ شده؛ فقط منیجر"""
-    return db.query(User).filter(User.is_deleted.is_(True)).order_by(User.id).all()
+    users = db.query(User).filter(User.is_deleted.is_(True)).order_by(User.id).all()
+    return [_user_out(db, u) for u in users]
 
 
 @router.post("", response_model=UserOut, status_code=201)
@@ -112,13 +154,14 @@ def create_user(body: UserCreate, user: User = Depends(require_sections()), db: 
         role=Role.manager if is_manager else Role.user,
         is_active=True,
         sections=[] if is_manager else _validate_section_keys(db, body.sections),  # مدیر به همه بخش‌ها دسترسی دارد
+        groups=[] if is_manager else _validate_group_ids(db, body.groups),
         phone=body.phone or None,
         email=body.email or None,
     )
     db.add(target)
     db.commit()
     db.refresh(target)
-    return target
+    return _user_out(db, target)
 
 
 @router.put("/{uid}", response_model=UserOut)
@@ -128,7 +171,7 @@ def update_user(
     user: User = Depends(require_sections()),
     db: Session = Depends(get_db),
 ):
-    """ویرایش نام/رمز/تماس/بخش‌ها، تغییر نقش (user ↔ manager) و فعال/غیرفعال کردن — فقط منیجر؛
+    """ویرایش نام/رمز/تماس/بخش‌ها/گروه‌های کاری، تغییر نقش (user ↔ manager) و فعال/غیرفعال کردن — فقط منیجر؛
     نقش و وضعیت حساب خودتان تغییر نمی‌کند و همیشه حداقل یک مدیر فعال باید باقی بماند"""
     target = _get_user(db, uid)
     # کاربر حذف‌شده فقط با اندپوینت بازیابی فعال می‌شود
@@ -159,11 +202,13 @@ def update_user(
         target.password_hash = hash_password(body.password)
     if body.sections is not None:
         target.sections = _validate_section_keys(db, body.sections)
+    if body.groups is not None:
+        target.groups = [] if target.role == Role.manager else _validate_group_ids(db, body.groups)
     if body.is_active is not None:
         target.is_active = body.is_active
     db.commit()
     db.refresh(target)
-    return target
+    return _user_out(db, target)
 
 
 @router.delete("/{uid}")
@@ -198,4 +243,4 @@ def restore_user(uid: int, user: User = Depends(require_sections()), db: Session
     target.is_active = True
     db.commit()
     db.refresh(target)
-    return target
+    return _user_out(db, target)

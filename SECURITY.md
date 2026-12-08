@@ -22,6 +22,8 @@
 | مکانیزم | پیاده‌سازی | مکان |
 |---|---|---|
 | هش رمز عبور | `pbkdf2_sha256` با Passlib — رمز خام هرگز ذخیره یا لاگ نمی‌شود | `backend/app/auth.py` |
+| تغییر رمز توسط کاربر | `POST /api/auth/change-password` تأیید رمز فعلی را با verify_password الزامی می‌کند؛ رمز جدید ≥ ۶ نویسه و مخالف فعلی؛ توکن‌های قبلی تا انقضای خودشان معتبرند (بدون فهرست انکار) | `backend/app/routers/auth_router.py` |
+| دسترسی مؤثر گروه‌های کاری | دسترسی = مستقیم (`sections`) + مراحل گروه‌های کاری (`groups`) با اعتبارسنجی شناسه گروه‌ها در ورودی منیجر؛ همه چک‌های دسترسی از `access.user_has_stage` عبور می‌کنند | `backend/app/access.py` و `backend/app/routers/users.py` |
 | احراز هویت | JWT با الگوریتم `HS256` و انقضای پیش‌فرض **۷۲۰ دقیقه** | `backend/app/auth.py` |
 | کلید امضا | از متغیر محیطی `WPARSA_SECRET` خوانده می‌شود؛ مقدار پیش‌فرض فقط برای توسعه است | `backend/app/config.py` |
 | کنترل نقش | هر اندپوینت عملیاتی با `require_roles` و چک وضعیت در سمت سرور محافظت می‌شود؛ فرانت‌اند فقط نمایش است | `backend/app/auth.py` و `backend/app/routers/requests.py` |

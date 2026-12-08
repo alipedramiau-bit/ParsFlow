@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
+from ..access import effective_stage_keys, group_stage_map, user_has_stage
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import Priority, Role, Section, StageLog, StageScore, StageUnit, Status, User, WorkRequest, parse_stage_key, unit_key
@@ -97,7 +98,7 @@ def _visible_requests(user: User, db: Session) -> list[WorkRequest]:
     query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None))
     if user.role != Role.manager:
         conds = [WorkRequest.created_by == user.id]
-        for key in (user.sections or []):
+        for key in effective_stage_keys(user, group_stage_map(db)):
             # کلید بخش ثابت یا واحد سفارشی → وضعیت متناظر
             sec, uid = parse_stage_key(key)
             if sec is not None:
@@ -120,8 +121,8 @@ def section_report(user: User = Depends(get_current_user), db: Session = Depends
         keys = [Section.initial.value, Section.sales.value, Section.warehouse.value, Section.technical.value, Section.finance.value, Section.final.value]
         keys += [unit_key(u.id) for u in db.query(StageUnit).order_by(StageUnit.id).all()]
     else:
-        # sections در دیتابیس کلید رشته‌ای است — کلید معتبر بخش ثابت یا واحد سفارشی
-        keys = [k for k in (user.sections or []) if (lambda p: p[0] is not None or p[1] is not None)(parse_stage_key(k))]
+        # دسترسی مؤثر کاربر (مستقیم + مراحل گروه‌های کاری) — کلید معتبر بخش ثابت یا واحد سفارشی
+        keys = [k for k in effective_stage_keys(user, group_stage_map(db)) if (lambda p: p[0] is not None or p[1] is not None)(parse_stage_key(k))]
 
     def mini(r: WorkRequest) -> dict:
         return {
@@ -482,7 +483,7 @@ def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Ses
         unit = db.get(StageUnit, uid)
         if unit is None:
             raise HTTPException(status_code=400, detail="واحد سفارشی یافت نشد")
-        if user.role != Role.manager and not user.has_stage(unit.key):
+        if user.role != Role.manager and not user_has_stage(user, unit.key, group_stage_map(db)):
             raise HTTPException(status_code=403, detail="خروجی این مرحله فقط برای کاربران همان واحد یا منیجر است")
         reqs = [r for r in _visible_requests(user, db) if r.status == Status.custom_stage and r.stage_unit_id == uid]
         target = Status.custom_stage

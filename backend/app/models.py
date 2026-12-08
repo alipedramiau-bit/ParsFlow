@@ -103,7 +103,8 @@ class User(Base):
     role: Mapped[Role] = mapped_column(SAEnum(Role), default=Role.user)
     is_active: Mapped[bool] = mapped_column(default=True)
     is_deleted: Mapped[bool] = mapped_column(default=False)  # حذف نرم — حساب حذف ولی رکوردهای کاربر حفظ می‌شوند
-    sections: Mapped[list[str]] = mapped_column(JSON, default=list)  # بخش‌های مجاز کاربر
+    sections: Mapped[list[str]] = mapped_column(JSON, default=list)  # دسترسی مستقیم به کلیدهای مرحله (بخش ثابت یا «unit:{id}»)
+    groups: Mapped[list[int]] = mapped_column(JSON, default=list)  # گروه‌های کاری تعیین‌شده — دسترسی به مراحل هر گروه از خود گروه می‌آید (نسخه ۱٫۱۴)
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)   # شماره موبایل
     email: Mapped[str | None] = mapped_column(String(120), nullable=True)  # ایمیل
 
@@ -112,7 +113,8 @@ class User(Base):
         return any(s.value in (self.sections or []) for s in sections)
 
     def has_stage(self, key: str) -> bool:
-        """آیا کاربر به این کلید مرحله (بخش ثابت یا واحد سفارشی «unit:{id}») دسترسی دارد؟"""
+        """دسترسی مستقیم به کلید مرحله — بدون احتساب گروه‌های کاری؛
+        دسترسی مؤثر (مستقیم + مراحل گروه‌های کاری) با access.user_has_stage بررسی می‌شود"""
         return key in (self.sections or [])
 
 

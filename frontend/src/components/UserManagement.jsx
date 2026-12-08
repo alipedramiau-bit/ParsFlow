@@ -5,11 +5,12 @@ import { stageLabel, stageShort, useUnits } from '../units'
 import AlarmRules from './AlarmRules'
 
 const SECTION_KEYS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
-const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', role: 'user', sections: [] }
+const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', role: 'user', sections: [], groups: [] }
 
 export default function UserManagement({ user, onBack }) {
   const units = useUnits()
   const [items, setItems] = useState(null)
+  const [groups, setGroups] = useState([]) // گروه‌های کاری برای assign به کاربران
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,6 +23,14 @@ export default function UserManagement({ user, onBack }) {
   async function load() {
     try {
       setItems(await api('/users'))
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function loadGroups() {
+    try {
+      setGroups(await api('/stage-groups'))
     } catch (e) {
       setError(e.message)
     }
@@ -56,6 +65,7 @@ export default function UserManagement({ user, onBack }) {
 
   useEffect(() => {
     load()
+    loadGroups()
   }, [])
 
   function toggleSection(k) {
@@ -65,9 +75,29 @@ export default function UserManagement({ user, onBack }) {
     }))
   }
 
+  function toggleGroup(id) {
+    setForm((f) => ({
+      ...f,
+      groups: f.groups.includes(id) ? f.groups.filter((g) => g !== id) : [...f.groups, id],
+    }))
+  }
+
+  // دسترسی مؤثر پیش‌نمایش فرم: دسترسی مستقیم + مراحل همه گروه‌های کاری تیک‌خورده
+  const effectiveKeys = (() => {
+    const keys = [...form.sections]
+    for (const g of groups) {
+      if (form.groups.includes(g.id)) {
+        for (const k of g.sections || []) {
+          if (!keys.includes(k)) keys.push(k)
+        }
+      }
+    }
+    return keys
+  })()
+
   function startEdit(u) {
     setEditingId(u.id)
-    setForm({ username: u.username, full_name: u.full_name, password: '', phone: u.phone || '', email: u.email || '', role: u.role, sections: [...(u.sections || [])] })
+    setForm({ username: u.username, full_name: u.full_name, password: '', phone: u.phone || '', email: u.email || '', role: u.role, sections: [...(u.sections || [])], groups: [...(u.groups || [])] })
     setError('')
     setMsg('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -80,13 +110,13 @@ export default function UserManagement({ user, onBack }) {
 
   async function submit(e) {
     e.preventDefault()
-    if (form.role !== 'manager' && form.sections.length === 0 && !window.confirm('این کاربر بدون دسترسی به هیچ بخشی ساخته می‌شود. ادامه می‌دهید؟')) return
+    if (form.role !== 'manager' && form.sections.length === 0 && form.groups.length === 0 && !window.confirm('این کاربر بدون دسترسی به هیچ بخشی یا گروه کاری ساخته می‌شود. ادامه می‌دهید؟')) return
     setBusy(true)
     setError('')
     setMsg('')
     try {
       if (editingId) {
-        const body = { full_name: form.full_name, role: form.role, sections: form.role === 'manager' ? [] : form.sections, phone: form.phone, email: form.email }
+        const body = { full_name: form.full_name, role: form.role, sections: form.role === 'manager' ? [] : form.sections, groups: form.role === 'manager' ? [] : form.groups, phone: form.phone, email: form.email }
         if (form.password) body.password = form.password
         await api(`/users/${editingId}`, { method: 'PUT', body })
         setMsg(`کاربر «${form.username}» به‌روزرسانی شد`)
@@ -101,12 +131,13 @@ export default function UserManagement({ user, onBack }) {
             phone: form.phone,
             email: form.email,
             sections: form.role === 'manager' ? [] : form.sections,
+            groups: form.role === 'manager' ? [] : form.groups,
           },
         })
         setMsg(
           form.role === 'manager'
             ? `مدیر سامانه «${form.username}» با دسترسی کامل به همه بخش‌ها ساخته شد`
-            : `کاربر «${form.username}» با ${(form.sections.length || 0).toLocaleString('fa-IR')} بخش دسترسی ساخته شد`
+            : `کاربر «${form.username}» با ${((form.sections.length || 0) + (form.groups.length || 0)).toLocaleString('fa-IR')} بخش/گروه دسترسی ساخته شد`
         )
       }
       cancelEdit()
@@ -193,7 +224,7 @@ export default function UserManagement({ user, onBack }) {
             ← داشبورد
           </button>
           <h1>مدیریت کاربران</h1>
-          <p className="muted">تعریف کاربران و تعیین دسترسی آن‌ها به یک یا چند بخش از چرخه کار — فقط منیجر</p>
+          <p className="muted">تعریف کاربران و تعیین دسترسی آن‌ها با «گروه‌های کاری» (دسترسی به همه مراحل هر گروه) و دسترسی مستقیم به بخش‌ها — فقط منیجر</p>
         </div>
       </div>
 
@@ -264,7 +295,19 @@ export default function UserManagement({ user, onBack }) {
           </p>
         ) : (
           <>
-            <label>دسترسی به بخش‌ها و واحدهای سفارشی (یک یا چند مورد)</label>
+            <label>گروه‌های کاری کاربر (دسترسی به همه مراحل هر گروه)</label>
+            <div className="secgrid">
+              {groups.map((g) => (
+                <label key={g.id} className="seccheck">
+                  <input type="checkbox" checked={form.groups.includes(g.id)} onChange={() => toggleGroup(g.id)} />
+                  <span>
+                    {g.name} <span className="muted small">({(g.sections || []).map((k) => stageShort(units, k)).join(' ← ') || '—'})</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {groups.length === 0 && <p className="muted small">هنوز گروه کاری‌ای تعریف نشده — در بخش «گروه‌های مراحل» می‌توانید گروه بسازید.</p>}
+            <label style={{ marginTop: 12 }}>دسترسی مستقیم به بخش‌ها و واحدهای سفارشی (اختیاری — برای درخواست اولیه، تائید نهایی و حالت‌های خاص)</label>
             <div className="secgrid">
               {[...SECTION_KEYS, ...units.map((u) => u.key)].map((k) => (
                 <label key={k} className="seccheck">
@@ -273,6 +316,9 @@ export default function UserManagement({ user, onBack }) {
                 </label>
               ))}
             </div>
+            <p className="muted small">
+              دسترسی مؤثر این کاربر: {effectiveKeys.length > 0 ? effectiveKeys.map((k) => stageShort(units, k)).join('، ') : '—'} — هر مرحله‌ای که در گروه‌های کاری تیک‌خورده باشد یا مستقیم انتخاب شود فعال است؛ ویرایش مراحل یک گروه، دسترسی همه کاربرانِ آن گروه را بلافاصله به‌روز می‌کند.
+            </p>
           </>
         )}
 
@@ -352,14 +398,24 @@ export default function UserManagement({ user, onBack }) {
                 <td>
                   {u.role === 'manager' ? (
                     <span className="sbadge all">همه بخش‌ها + مدیریت کاربران</span>
-                  ) : (u.sections || []).length > 0 ? (
-                    (u.sections || []).map((s) => (
-                      <span key={s} className="sbadge">
-                        {SECTION_SHORT[s] || s}
-                      </span>
-                    ))
-                  ) : (
+                  ) : (u.sections || []).length === 0 && (u.groups || []).length === 0 ? (
                     <span className="sbadge off">بدون دسترسی</span>
+                  ) : (
+                    [
+                      ...(u.groups || []).map((gid) => {
+                        const g = groups.find((x) => x.id === gid)
+                        return (
+                          <span key={`g${gid}`} className="sbadge groupbadge">
+                            🗂 {g ? g.name : `گروه ${gid}`}
+                          </span>
+                        )
+                      }),
+                      ...(u.sections || []).map((s) => (
+                        <span key={s} className="sbadge">
+                          {stageShort(units, s)}
+                        </span>
+                      )),
+                    ]
                   )}
                 </td>
                 <td>

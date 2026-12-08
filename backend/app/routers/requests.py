@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
+from ..access import effective_stage_keys, group_stage_map, user_has_stage
 from ..alarm_engine import evaluate_pause_alarms
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
@@ -213,14 +214,15 @@ def _is_owner(user: User, req: WorkRequest) -> bool:
     return req.created_by == user.id
 
 
-def _has_stage_access(user: User, req: WorkRequest) -> bool:
-    """آیا کاربر به‌واسطه بخش‌ها/واحدهایش اجازه دیدن/اقدام روی وضعیت فعلی این درخواست را دارد؟"""
+def _has_stage_access(db: Session, user: User, req: WorkRequest) -> bool:
+    """آیا کاربر به‌واسطه بخش‌ها/واحدهایش یا گروه‌های کاری‌اش اجازه دیدن/اقدام روی وضعیت فعلی
+    این درخواست را دارد؟ دسترسی مؤثر = دسترسی مستقیم + مراحل گروه‌های کاری (نسخه ۱٫۱۴)"""
     key = req.current_stage_key
-    return key is not None and user.has_stage(key)
+    return key is not None and user_has_stage(user, key, group_stage_map(db))
 
 
-def _ensure_can_view(user: User, req: WorkRequest) -> None:
-    if user.role == Role.manager or _is_owner(user, req) or _has_stage_access(user, req):
+def _ensure_can_view(db: Session, user: User, req: WorkRequest) -> None:
+    if user.role == Role.manager or _is_owner(user, req) or _has_stage_access(db, user, req):
         return
     raise HTTPException(status_code=403, detail="اجازه مشاهده این درخواست را ندارید")
 
@@ -360,7 +362,7 @@ def list_requests(
     query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None)).order_by(WorkRequest.updated_at.desc())
     if user.role != Role.manager:
         conditions = [WorkRequest.created_by == user.id]
-        for key in (user.sections or []):
+        for key in effective_stage_keys(user, group_stage_map(db)):
             st, uid = _status_for_key(key)
             if st is None:
                 continue
@@ -393,7 +395,7 @@ def deleted_requests(user: User = Depends(get_current_user), db: Session = Depen
 @router.get("/{rid}", response_model=RequestOut)
 def get_request(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     req = _get_request(db, rid)
-    _ensure_can_view(user, req)
+    _ensure_can_view(db, user, req)
     return req
 
 
@@ -626,7 +628,7 @@ def unit_action(rid: int, unit_id: int, body: UnitActionIn, user: User = Depends
         raise HTTPException(status_code=404, detail="واحد سفارشی یافت نشد")
     if req.status != Status.custom_stage or req.stage_unit_id != unit_id:
         raise HTTPException(status_code=400, detail=f"این درخواست در مرحله واحد «{unit.name}» نیست")
-    if user.role != Role.manager and not user.has_stage(unit.key):
+    if user.role != Role.manager and not user_has_stage(user, unit.key, group_stage_map(db)):
         raise HTTPException(status_code=403, detail="اقدام روی این مرحله فقط توسط کاربران همین واحد یا منیجر امکان‌پذیر است")
     old = req.status
     old_unit = req.stage_unit_id
@@ -745,7 +747,7 @@ def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_curr
     current_key = req.current_stage_key
     if current_key is None:
         raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده وضعیت مرحله ثبت نمی‌شود")
-    if user.role != Role.manager and not user.has_stage(current_key):
+    if user.role != Role.manager and not user_has_stage(user, current_key, group_stage_map(db)):
         raise HTTPException(status_code=403, detail="ثبت وضعیت مرحله فقط توسط کاربران همان بخش/واحد امکان‌پذیر است")
     req.stage_state = body.state
     req.stage_state_note = body.note.strip()
@@ -787,9 +789,9 @@ def _get_opinion(db: Session, rid: int, key: str) -> StageOpinion | None:
     return query.filter(StageOpinion.stage.is_(None), StageOpinion.stage_unit_id == uid).first()
 
 
-def _can_write_opinion(user: User, req: WorkRequest, key: str) -> bool:
-    """ثبت نظر: منیجر یا کاربرِ همان بخش/واحد ارجاع‌شده"""
-    return user.role == Role.manager or user.has_stage(key)
+def _can_write_opinion(db: Session, user: User, req: WorkRequest, key: str) -> bool:
+    """ثبت نظر: منیجر یا کاربرِ همان بخش/واحد ارجاع‌شده — دسترسی مؤثر (مستقیم + گروه کاری)"""
+    return user.role == Role.manager or user_has_stage(user, key, group_stage_map(db))
 
 
 @router.post("/{rid}/opinion", response_model=RequestOut)
@@ -800,7 +802,7 @@ def set_opinion(rid: int, body: OpinionSet, user: User = Depends(get_current_use
     key = _opinion_stage_key(req)
     if key is None:
         raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده نظر ثبت نمی‌شود")
-    if not _can_write_opinion(user, req, key):
+    if not _can_write_opinion(db, user, req, key):
         raise HTTPException(status_code=403, detail="ثبت نظر فقط توسط کاربران همین بخش/واحد امکان‌پذیر است")
     text = body.text.strip()
     if not text:
@@ -888,9 +890,9 @@ def _get_deadline(db: Session, rid: int, key: str) -> StageDeadline:
     return dl
 
 
-def _require_stage_access(user: User, key: str) -> None:
-    """توقف/ادامه تایمر: منیجر یا کاربرِ همان بخش/واحد چرخه کار"""
-    if user.role != Role.manager and not user.has_stage(key):
+def _require_stage_access(db: Session, user: User, key: str) -> None:
+    """توقف/ادامه تایمر: منیجر یا کاربرِ همان بخش/واحد چرخه کار — دسترسی مؤثر (مستقیم + گروه کاری)"""
+    if user.role != Role.manager and not user_has_stage(user, key, group_stage_map(db)):
         raise HTTPException(status_code=403, detail="توقف و ادامه تایمر فقط توسط کاربران همان بخش/واحد یا منیجر امکان‌پذیر است")
 
 
@@ -898,7 +900,7 @@ def _require_stage_access(user: User, key: str) -> None:
 def list_deadlines(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """همه مهلت زمانی‌های تعیین‌شده برای مراحل این درخواست با وضعیت لحظه‌ای تایمرها"""
     req = _get_request(db, rid)
-    _ensure_can_view(user, req)
+    _ensure_can_view(db, user, req)
     return db.query(StageDeadline).filter(StageDeadline.request_id == req.id).order_by(StageDeadline.id).all()
 
 
@@ -968,7 +970,7 @@ def pause_deadline(rid: int, stage: str, body: DeadlineNote, user: User = Depend
     شمارش منجمد می‌شود و هنگام ادامه، مدت توقف به انتهای مهلت زمانی اضافه می‌شود"""
     req = _get_request(db, rid)
     key = _parse_stage_key_param(stage)
-    _require_stage_access(user, key)
+    _require_stage_access(db, user, key)
     dl = _get_deadline(db, req.id, key)
     if not dl.is_started:
         raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")
@@ -998,7 +1000,7 @@ def resume_deadline(rid: int, stage: str, body: DeadlineNote, user: User = Depen
     مدت توقف به لحظه هدف مهلت زمانی اضافه می‌شود و شمارش از سر می‌گیرد"""
     req = _get_request(db, rid)
     key = _parse_stage_key_param(stage)
-    _require_stage_access(user, key)
+    _require_stage_access(db, user, key)
     dl = _get_deadline(db, req.id, key)
     if not dl.is_started:
         raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")

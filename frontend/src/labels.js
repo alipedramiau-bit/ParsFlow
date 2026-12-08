@@ -134,7 +134,9 @@ export function fmtElapsed(minutes) {
 export function hasSection(user, section) {
   if (!user) return false
   if (user.role === 'manager') return true
-  return (user.sections || []).includes(section)
+  // دسترسی مؤثر: مستقیم + مراحل گروه‌های کاری (بک‌اند در effective_sections می‌فرستد)
+  const keys = user.effective_sections || user.sections || []
+  return keys.includes(section)
 }
 
 export function fmtDate(iso) {

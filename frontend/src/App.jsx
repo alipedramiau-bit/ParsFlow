@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, getToken, clearToken } from './api'
 import { ROLE_LABELS } from './labels'
+import ChangePasswordModal from './components/ChangePassword'
 import { stageShort, useUnits } from './units'
 import { AlarmBell, AlarmEntryModal } from './components/AlarmBox'
 import LoginPage from './components/LoginPage'
@@ -28,6 +29,7 @@ export default function App() {
   const alarmEntrySeen = useRef(false)  // مودال ورود فقط یک‌بار در هر ورود باز می‌شود
   const alarmLastShown = useRef(0)      // آخرین لحظه نمایش مودال — مبنا برای بازه نمایش دوباره طبق تعریف ادمین
   const [sessionNotice, setSessionNotice] = useState('')
+  const [pwOpen, setPwOpen] = useState(false) // مودال تغییر رمز توسط خود کاربر
 
   // خروج با پیام روی صفحه ورود
   function endSession(notice) {
@@ -149,11 +151,12 @@ export default function App() {
 
   const isManager = user.role === 'manager'
   const canCreate = isManager || (user.sections || []).includes('initial')
+  const myKeys = user.effective_sections || user.sections || []
   const sectionsText =
     isManager
       ? 'دسترسی به همه بخش‌ها'
-      : (user.sections || []).length > 0
-        ? 'بخش‌ها: ' + (user.sections || []).map((s) => stageShort(units, s)).join('، ')
+      : myKeys.length > 0
+        ? 'بخش‌ها: ' + myKeys.map((s) => stageShort(units, s)).join('، ')
         : 'بدون دسترسی به بخش‌ها'
 
   let page
@@ -235,6 +238,9 @@ export default function App() {
               {ROLE_LABELS[user.role]} — {sectionsText}
             </div>
           </div>
+          <button className="logout" title="تغییر رمز عبور من" onClick={() => setPwOpen(true)}>
+            🔑
+          </button>
           <button
             className="logout"
             onClick={() => endSession('')}
@@ -244,6 +250,8 @@ export default function App() {
         </div>
       </header>
       <main className="content">{page}</main>
+      {/* تغییر رمز عبور توسط خود کاربر — هر نقشی */}
+      {pwOpen && <ChangePasswordModal onClose={() => setPwOpen(false)} />}
       {/* مودال آلارم فعال — در لحظه ورود و سپس طبق بازه تعریف‌شده در قاعده ادمین روی صفحه می‌آید */}
       {alarmModalOpen && alarmList.length > 0 && (
         <AlarmEntryModal
