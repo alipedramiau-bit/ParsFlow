@@ -13,7 +13,7 @@ from ..alarm_engine import evaluate_pause_alarms
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, Section, StageDeadline, StageGroup, StageLog, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
+from ..models import Attachment, Priority, Role, Section, StageDeadline, StageGroup, StageLog, StageOpinion, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
 from ..schemas import (
     AttachmentOut,
     DeadlineNote,
@@ -22,6 +22,7 @@ from ..schemas import (
     DeletedOut,
     FinanceIn,
     FinalIn,
+    OpinionSet,
     RejectIn,
     RequestBrief,
     RequestOut,
@@ -241,11 +242,18 @@ def create_request(
     db: Session = Depends(get_db),
 ):
     """ثبت درخواست اولیه چرخه کار (بخش ۱: درخواست اولیه) با قابلیت ضمیمه فایل —
-    stage_group_id اختیاری: انتخاب گروه مراحل جریان درخواست (خالی = گروه اصلی)"""
+    stage_group_id اختیاری: انتخاب گروه مراحل جریان درخواست؛ اگر داده نشود، گروه پیش‌فرض سیستم
+    («گروه اصلی» — قابل ویرایش توسط ادمین) به درخواست نسبت داده می‌شود"""
     if priority not in Priority._value2member_map_:
         raise HTTPException(status_code=400, detail="اولویت نامعتبر است")
     if stage_group_id is not None and db.get(StageGroup, stage_group_id) is None:
         raise HTTPException(status_code=400, detail="گروه مراحل انتخابی یافت نشد")
+    if stage_group_id is None:
+        # بدون انتخاب گروه، گروه پیش‌فرض سیستم (گروه اصلیِ ویرایش‌پذیر) ملاک جریان است —
+        # درخواست‌های قدیمی‌تر (پیش از نسبت‌دادن خودکار) همچنان روی ترتیب تاریخی گروه اصلی می‌روند
+        default_grp = db.query(StageGroup).filter(StageGroup.is_default.is_(True)).first()
+        if default_grp is not None:
+            stage_group_id = default_grp.id
     req = WorkRequest(
         title=title.strip(),
         org_name=org_name.strip(),
@@ -461,12 +469,12 @@ def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_s
 
 @router.post("/{rid}/finance", response_model=RequestOut)
 def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_sections(Section.finance)), db: Session = Depends(get_db)):
-    """برآورد و تایید مالی — در صورت تایید، درخواست به مرحله تائید نهایی می‌رود"""
+    """تایید مالی — در صورت تایید، درخواست به مرحله مقصد (پیش‌فرض تائید نهایی) می‌رود؛
+    گزینه «برآورد هزینه» از نسخه ۱٫۱۲ حذف شده است"""
     req = _get_request(db, rid)
     if req.status != Status.finance:
         raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان مالی نیست")
     old = req.status
-    req.estimated_cost = body.estimated_cost
     req.finance_note = body.note.strip() or None
     if body.approve:
         req.status = _resolve_target(body.to_stage, Section.finance, _default_next_status(req, Section.finance), _allowed_targets(req))
@@ -573,6 +581,77 @@ def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_curr
     if body.note.strip():
         note += f" — {body.note.strip()}"
     db.add(StageLog(request_id=req.id, action="stage_state", to_status=req.status, actor_id=user.id, note=note))
+    db.commit()
+    db.refresh(req)
+    return req
+
+
+# ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
+
+
+def _opinion_stage_section(req: WorkRequest) -> Section | None:
+    """بخش مرحله جاری درخواست — نظر کاربر درباره همین ارجاع ثبت می‌شود؛
+    برای درخواست‌های تکمیل‌شده/ردشده None"""
+    return {st: sec for sec, st in CYCLE_TARGETS.items()}.get(req.status)
+
+
+def _can_write_opinion(user: User, req: WorkRequest, section: Section) -> bool:
+    """ثبت نظر: منیجر یا کاربرِ همان بخش ارجاع‌شده"""
+    return user.role == Role.manager or section in (user.sections or [])
+
+
+@router.post("/{rid}/opinion", response_model=RequestOut)
+def set_opinion(rid: int, body: OpinionSet, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ثبت/ویرایش «نظر کاربر» درباره بخش ارجاع‌شده — کاربران همان بخش (یا منیجر)؛
+    ثبت دوباره نظر همان مرحله، نظر قبلی را به‌روزرسانی می‌کند و در تاریخچه ثبت می‌شود"""
+    req = _get_request(db, rid)
+    section = _opinion_stage_section(req)
+    if section is None:
+        raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده نظر ثبت نمی‌شود")
+    if not _can_write_opinion(user, req, section):
+        raise HTTPException(status_code=403, detail="ثبت نظر فقط توسط کاربران همین بخش امکان‌پذیر است")
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="متن نظر نمی‌تواند خالی باشد")
+    existing = db.query(StageOpinion).filter(StageOpinion.request_id == req.id, StageOpinion.stage == section).first()
+    if existing:
+        existing.body = text
+        existing.author_id = user.id
+        existing.updated_at = utcnow()
+        action = "opinion_updated"
+        note = f"ویرایش «نظر کاربر» مرحله «{SECTION_FA[section]}»"
+    else:
+        db.add(StageOpinion(request_id=req.id, stage=section, body=text, author_id=user.id))
+        action = "opinion_set"
+        note = f"ثبت «نظر کاربر» درباره مرحله ارجاع‌شده «{SECTION_FA[section]}»"
+    db.add(StageLog(request_id=req.id, action=action, to_status=req.status, actor_id=user.id, note=f"{note}: {text}"))
+    db.commit()
+    db.refresh(req)
+    return req
+
+
+@router.delete("/{rid}/opinion", response_model=RequestOut)
+def cancel_opinion(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """لغو نظر کاربر مرحله جاری — فقط نویسنده نظر یا منیجر؛ حذف در تاریخچه ثبت می‌شود"""
+    req = _get_request(db, rid)
+    section = _opinion_stage_section(req)
+    if section is None:
+        raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده نظر ثبت نمی‌شود")
+    existing = db.query(StageOpinion).filter(StageOpinion.request_id == req.id, StageOpinion.stage == section).first()
+    if existing is None:
+        raise HTTPException(status_code=404, detail="برای این مرحله نظری ثبت نشده است")
+    if user.role != Role.manager and existing.author_id != user.id:
+        raise HTTPException(status_code=403, detail="لغو نظر فقط توسط نویسنده نظر یا منیجر امکان‌پذیر است")
+    db.delete(existing)
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="opinion_removed",
+            to_status=req.status,
+            actor_id=user.id,
+            note=f"لغو «نظر کاربر» مرحله «{SECTION_FA[section]}»",
+        )
+    )
     db.commit()
     db.refresh(req)
     return req

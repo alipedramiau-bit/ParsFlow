@@ -6,7 +6,6 @@ import {
   STATUS_COLORS,
   STATUS_LABELS,
   fmtDate,
-  fmtMoney,
   hasSection,
 } from '../labels'
 import DeadlineChip from './DeadlineChip'
@@ -148,7 +147,6 @@ export default function Dashboard({ user, onOpen, onNew }) {
                 <th>اولویت</th>
                 <th>وضعیت / بخش جاری</th>
                 <th>مهلت زمانی مرحله جاری</th>
-                <th>برآورد هزینه</th>
                 <th>ثبت‌کننده</th>
                 <th>آخرین تغییر</th>
                 <th></th>
@@ -173,7 +171,6 @@ export default function Dashboard({ user, onOpen, onNew }) {
                   <td>
                     <DeadlineChip dl={r.current_deadline} fetchMs={fetchAtRef.current} />
                   </td>
-                  <td>{fmtMoney(r.estimated_cost)}</td>
                   <td>{r.creator ? r.creator.full_name : 'کاربر حذف‌شده'}</td>
                   <td className="muted nowrap">{fmtDate(r.updated_at)}</td>
                   <td>

@@ -2,7 +2,8 @@
 
 گروه تعیین می‌کند درخواست‌هایِ آن گروه از کدام مراحل (و با چه ترتیبی) عبور کنند؛
 درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند و جزو گروه نیستند.
-«گروه اصلی» گروه پیش‌فرض سیستم است (فروش → انبار → فنی → مالی) — قابل ویرایش و حذف نیست.
+«گروه اصلی» گروه پیش‌فرض سیستم است — مراحلش توسط ادمین قابل افزودن/کم‌کردن است
+ولی حذف کل گروه ممکن نیست و نام آن ثابت می‌ماند.
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -85,17 +86,20 @@ def create_group(body: StageGroupIn, user: User = Depends(get_current_user), db:
 
 @router.patch("/{group_id}", response_model=StageGroupOut)
 def update_group(group_id: int, body: StageGroupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ویرایش گروه مراحل (نام + ترتیب مراحل) توسط ادمین — گروه اصلی پیش‌فرض قابل ویرایش نیست"""
+    """ویرایش گروه مراحل توسط ادمین — افزودن/کم‌کردن و جابه‌جایی مراحل جریان؛
+    «گروه اصلی» پیش‌فرض هم قابل ویرایش است (فقط مراحلش تغییر می‌کند و نامش ثابت می‌ماند)
+    ولی حذف آن همیشه ممنوع است"""
     _require_manager(user)
     grp = _get_group(db, group_id)
     if grp.is_default:
-        raise HTTPException(status_code=400, detail="«گروه اصلی» پیش‌فرض سیستم قابل ویرایش نیست — گروه جدید با ترتیب دلخواه تعریف کنید")
-    name = body.name.strip()
-    duplicate = db.query(StageGroup).filter(StageGroup.name == name, StageGroup.id != grp.id).first()
-    if duplicate:
-        raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
+        # گروه اصلی: فقط ترتیب و محتوای مراحل ویرایش می‌شود — نام و وضعیت پیش‌فرض ثابت می‌ماند
+        name = grp.name
+    else:
+        name = body.name.strip()
+        duplicate = db.query(StageGroup).filter(StageGroup.name == name, StageGroup.id != grp.id).first()
+        if duplicate:
+            raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
     sections = _validate_sections(body.sections)
-    grp.name = name
     db.query(StageGroupItem).filter(StageGroupItem.group_id == grp.id).delete()
     for pos, sec in enumerate(sections):
         db.add(StageGroupItem(group_id=grp.id, section=sec, position=pos))

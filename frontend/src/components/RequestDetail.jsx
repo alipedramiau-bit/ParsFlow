@@ -14,7 +14,6 @@ import {
   fmtDate,
   fmtDuration,
   fmtElapsed,
-  fmtMoney,
   fmtSize,
   hasSection,
   scoreBandColor,
@@ -90,6 +89,10 @@ export default function RequestDetail({ user, id, onBack }) {
   const [ssDraft, setSsDraft] = useState(null)
   const [ssBusy, setSsBusy] = useState(false)
 
+  // نظر کاربر درباره بخش ارجاع‌شده — پیش‌نویس متن هنگام نوشتن/ویرایش
+  const [opDraft, setOpDraft] = useState(null)
+  const [opBusy, setOpBusy] = useState(false)
+
   // مهلت زمانی مراحل + تایمر معکوس — منیجر تعیین می‌کند؛ کاربران همان بخش با دلیل توقف/ادامه می‌دهند
   const [deadlines, setDeadlines] = useState([])
   const [dlFetchAt, setDlFetchAt] = useState(Date.now()) // زمان دریافت داده — برای جبران تاخیر شمارش
@@ -117,7 +120,6 @@ export default function RequestDetail({ user, id, onBack }) {
 
   // فیلدهای اقدام‌ها
   const [note, setNote] = useState('')
-  const [estCost, setEstCost] = useState('')
   const [upFiles, setUpFiles] = useState([])
   const [target, setTarget] = useState('') // مقصد انتخابی در دراپ‌داون «انتقال به مرحله»
 
@@ -166,6 +168,15 @@ export default function RequestDetail({ user, id, onBack }) {
   const lastReject = [...req.logs].reverse().find((l) => l.action === 'reject')
   // ثبت وضعیت کاری مرحله: کاربرِ همان بخشِ فعال (یا منیجر) — روی درخواست‌های تکمیل/ردشده غیرفعال است
   const canSetStageState = active && (isManager || (user.sections || []).includes(STATUS_SECTION[req.status]))
+
+  // ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
+  const curSection = STATUS_SECTION[req.status]
+  const opinions = req.stage_opinions || []
+  const currentOpinion = active && curSection ? opinions.find((o) => o.stage === curSection) : null
+  const otherOpinions = active ? opinions.filter((o) => o.stage !== curSection) : opinions
+  // ثبت نظر: منیجر یا کاربرِ همان بخش؛ لغو نظر: نویسنده یا منیجر
+  const canWriteOpinion = active && (isManager || (user.sections || []).includes(curSection))
+  const canCancelOpinion = !!currentOpinion && (isManager || currentOpinion.author?.id === user.id)
 
   // مرحله‌های امتیازپذیر: هر بخشی که در تاریخچه این درخواست کار شده (به ترتیب چرخه) — فقط منیجر امتیاز می‌دهد
   const touchedSections = [...new Set(req.logs.flatMap((l) => [STATUS_SECTION[l.from_status], STATUS_SECTION[l.to_status]].filter(Boolean)))]
@@ -260,6 +271,47 @@ export default function RequestDetail({ user, id, onBack }) {
       setError(e.message)
     } finally {
       setSsBusy(false)
+    }
+  }
+
+  // ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
+
+  // ثبت یا ویرایش «نظر کاربر» درباره مرحله جاری
+  async function saveOpinion() {
+    if (!opDraft || !opDraft.trim()) {
+      setError('متن نظر را بنویسید')
+      return
+    }
+    setOpBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      const updated = await api(`/requests/${id}/opinion`, { method: 'POST', body: { text: opDraft.trim() } })
+      setReq(updated)
+      setOpDraft(null)
+      setMsg('نظر کاربر با موفقیت ثبت شد')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setOpBusy(false)
+    }
+  }
+
+  // لغو نظر کاربر مرحله جاری — فقط نویسنده نظر یا منیجر
+  async function cancelOpinion() {
+    if (!window.confirm('نظر کاربر این مرحله لغو (حذف) شود؟')) return
+    setOpBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      const updated = await api(`/requests/${id}/opinion`, { method: 'DELETE' })
+      setReq(updated)
+      setOpDraft(null)
+      setMsg('نظر کاربر لغو شد')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setOpBusy(false)
     }
   }
 
@@ -392,8 +444,8 @@ export default function RequestDetail({ user, id, onBack }) {
       </>
     )
   }
-  const dest = (nextKey) => target || nextKey
-  const destMsg = (nextKey) => `ثبت شد؛ ارجاع به «${SECTION_SHORT[dest(nextKey)]}»`
+  const dest = (nextStatus) => target || STATUS_SECTION[nextStatus] || nextStatus
+  const destMsg = (nextStatus) => `ثبت شد؛ ارجاع به «${SECTION_SHORT[dest(nextStatus)]}»`
 
   return (
     <div className="detail">
@@ -495,10 +547,6 @@ export default function RequestDetail({ user, id, onBack }) {
           <div>
             <span className="ilabel">آخرین تغییر</span>
             <span>{fmtDate(req.updated_at)}</span>
-          </div>
-          <div>
-            <span className="ilabel">برآورد هزینه (دپارتمان مالی)</span>
-            <span className="strong">{fmtMoney(req.estimated_cost)}</span>
           </div>
         </div>
         {req.description && <p className="desc">{req.description}</p>}
@@ -613,6 +661,76 @@ export default function RequestDetail({ user, id, onBack }) {
                 ثبت / ویرایش وضعیت این مرحله
               </button>
             ))}
+        </div>
+      )}
+
+      {/* نظر کاربر درباره بخش ارجاع‌شده — ثبت/ویرایش توسط کاربران همان بخش یا منیجر، لغو توسط نویسنده یا منیجر */}
+      {(active || opinions.length > 0) && (
+        <div className="card">
+          <h2>نظر کاربر</h2>
+          <p className="muted small">
+            نظر شما درباره بخش ارجاع‌شده ({curSection ? SECTION_SHORT[curSection] || curSection : '—'}) — نظر ثبت‌شده برای همهٔ بینندگان این درخواست قابل مشاهده است و تا وقتی لغو نشود باقی می‌ماند.
+          </p>
+          <div className="staterow">
+            {currentOpinion ? (
+              <>
+                <span className="sschip ss-progress">نظر ثبت‌شده</span>
+                <span>«{currentOpinion.body}»</span>
+                <span className="muted small">
+                  {currentOpinion.author ? `ثبت‌کننده: ${currentOpinion.author.full_name}` : ''}
+                  {currentOpinion.updated_at ? `${currentOpinion.author ? ' — ' : ''}${fmtDate(currentOpinion.updated_at)}` : ''}
+                </span>
+              </>
+            ) : (
+              <span className="muted">
+                {active ? 'برای این بخش هنوز نظری ثبت نشده است.' : 'این درخواست از چرخه کار خارج است و نظر جدیدی ثبت نمی‌شود.'}
+              </span>
+            )}
+          </div>
+          {canWriteOpinion &&
+            (opDraft !== null ? (
+              <div className="stateform">
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  placeholder={currentOpinion ? 'ویرایش نظر کاربر این بخش…' : 'نظر خود را درباره این بخش ارجاع‌شده بنویسید…'}
+                  value={opDraft}
+                  onChange={(e) => setOpDraft(e.target.value)}
+                />
+                <div className="formactions">
+                  <button className="btn primary" disabled={opBusy || !opDraft.trim()} onClick={saveOpinion}>
+                    {currentOpinion ? 'ثبت ویرایش نظر' : 'ثبت نظر'}
+                  </button>
+                  <button className="btn ghost" disabled={opBusy} onClick={() => setOpDraft(null)}>
+                    انصراف
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="formactions">
+                <button className="btn small" disabled={opBusy} onClick={() => setOpDraft(currentOpinion ? currentOpinion.body : '')}>
+                  {currentOpinion ? 'ویرایش نظر کاربر' : 'نوشتن نظر کاربر'}
+                </button>
+                {canCancelOpinion && (
+                  <button className="btn small danger" disabled={opBusy} onClick={cancelOpinion}>
+                    ✕ لغو نظر کاربر
+                  </button>
+                )}
+              </div>
+            ))}
+          {otherOpinions.length > 0 && (
+            <div className="opinionlist">
+              <div className="muted small">نظرهای مراحل دیگر این درخواست:</div>
+              {otherOpinions.map((o) => (
+                <div key={o.id} className="opinionrow">
+                  <strong>{SECTION_SHORT[o.stage] || o.stage}:</strong> «{o.body}»
+                  <span className="muted small">
+                    {' '}— {o.author ? o.author.full_name : 'کاربر حذف‌شده'} ({fmtDate(o.updated_at || o.created_at)})
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -889,18 +1007,16 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۵: دپارتمان مالی */}
           {isCurrent('finance', 'finance') && (
             <div className="actionbox">
-              <p className="actionhint">برآورد هزینه کل پروژه را به ریال ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
+              <p className="actionhint">توضیح تایید مالی را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
               {destinationSelect('finance', nextOf('finance'))}
-              <label className="inlabel">برآورد هزینه (ریال) <span className="req">*</span></label>
-              <input type="number" min="0" placeholder="مثال: 1850000000" value={estCost} onChange={(e) => setEstCost(e.target.value)} className="ltr" />
-              <textarea rows={2} placeholder="توضیح برآورد (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
+              <textarea rows={2} placeholder="توضیح تایید مالی (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
-                  disabled={busy || estCost === ''}
-                  onClick={() => run(`/requests/${id}/finance`, { approve: true, estimated_cost: Number(estCost), note, to_stage: dest(nextOf('finance')) }, destMsg(nextOf('finance')))}
+                  disabled={busy}
+                  onClick={() => run(`/requests/${id}/finance`, { approve: true, note, to_stage: dest(nextOf('finance')) }, destMsg(nextOf('finance')))}
                 >
-                  ✓ ثبت برآورد و انتقال به «{SECTION_SHORT[dest(nextOf('finance'))]}»
+                  ✓ ثبت تایید مالی و انتقال به «{SECTION_SHORT[dest(nextOf('finance'))]}»
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/finance`)}>
                   ✗ رد درخواست

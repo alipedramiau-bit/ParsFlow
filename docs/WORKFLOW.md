@@ -12,7 +12,7 @@
 | ۲ | دپارتمان فروش (`sales`) | `sales` | نیازسنجی و تایید فروش |
 | ۳ | دپارتمان انبار (`warehouse`) | `warehouse` | تامین تجهیزات |
 | ۴ | دپارتمان فنی (`technical`) | `technical` | بررسی و تایید فنی |
-| ۵ | دپارتمان مالی (`finance`) | `finance` | ثبت برآورد هزینه (ریال) و تایید مالی |
+| ۵ | دپارتمان مالی (`finance`) | `finance` | تایید مالی و ثبت توضیح (گزینه برآورد هزینه از نسخه ۱٫۱۲ حذف شده است) |
 | ۶ | تائید نهایی (`final`) | `final_approval` | تائید نهایی چرخه کار |
 
 وضعیت‌های پایانی:
@@ -43,7 +43,7 @@
                           تایید ────────────── رد                              │
                                    ▼                                           │
                          [ finance — دپارتمان مالی ] ──────────────────────────┘
-                          تایید + ثبت برآورد هزینه (ریال) ────── رد
+                          تایید مالی ────── رد
                                    ▼
                         [ final_approval — تائید نهایی ]
                           تایید ────────────── رد (دلیل الزامی)
@@ -64,7 +64,7 @@
 | 7 | `warehouse → rejected` | همان بالا با `approve:false` | بخش `warehouse` یا منیجر | همان بالا | وضعیت پایانی |
 | 8 | `technical → finance` | `POST /api/requests/{id}/technical` با `approve:true` | بخش `technical` یا منیجر | `note` اختیاری → `technical_note` | — |
 | 9 | `technical → rejected` | همان بالا با `approve:false` | بخش `technical` یا منیجر | همان بالا | وضعیت پایانی |
-| 10 | `finance → final_approval` | `POST /api/requests/{id}/finance` با `approve:true` | بخش `finance` یا منیجر | `estimated_cost` **الزامی ≥ ۰** (ریال) + `note` → `finance_note` | هزینه در داشبورد نمایش داده می‌شود |
+| 10 | `finance → final_approval` | `POST /api/requests/{id}/finance` با `approve:true` | بخش `finance` یا منیجر | `note` اختیاری → `finance_note` (برآورد هزینه حذف شده) | توضیح مالی در کارت یادداشت‌ها می‌ماند |
 | 11 | `finance → rejected` | همان بالا با `approve:false` | بخش `finance` یا منیجر | همان بالا | وضعیت پایانی |
 | 12 | `final_approval → completed` | `POST /api/requests/{id}/final` با `approve:true` | بخش `final` یا منیجر | `note` اختیاری → `final_note` | پایان موفق چرخه |
 | 13 | `final_approval → rejected` | همان بالا با `approve:false` | بخش `final` یا منیجر | `note` الزامی در UI | پایان ناموفق |

@@ -69,10 +69,13 @@ export const ACTION_LABELS = {
   sales: 'تایید فروش',
   warehouse: 'تامین تجهیزات (انبار)',
   technical: 'تایید فنی',
-  finance: 'برآورد و تایید مالی',
+  finance: 'تایید مالی',
   final: 'تائید نهایی',
   reject: 'رد درخواست',
   stage_state: 'ثبت وضعیت مرحله',
+  opinion_set: 'ثبت نظر کاربر',
+  opinion_updated: 'ویرایش نظر کاربر',
+  opinion_removed: 'لغو نظر کاربر',
   deadline_set: 'تعیین مهلت زمانی',
   deadline_paused: 'توقف موقت تایمر',
   deadline_resumed: 'ادامه تایمر',
@@ -129,11 +132,6 @@ export function hasSection(user, section) {
   if (!user) return false
   if (user.role === 'manager') return true
   return (user.sections || []).includes(section)
-}
-
-export function fmtMoney(n) {
-  if (n === null || n === undefined) return '—'
-  return n.toLocaleString('fa-IR') + ' ریال'
 }
 
 export function fmtDate(iso) {

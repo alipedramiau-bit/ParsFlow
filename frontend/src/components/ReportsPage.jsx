@@ -9,7 +9,6 @@ import {
   STATUS_COLORS,
   STATUS_LABELS,
   fmtDate,
-  fmtMoney,
   scoreBandColor,
 } from '../labels'
 
@@ -170,10 +169,6 @@ export default function ReportsPage({ user, onOpen }) {
           <span className="statnum">{(rep.by_status.rejected || 0).toLocaleString('fa-IR')}</span>
           <span className="statlabel">ردشده</span>
         </div>
-        <div className="statcard green">
-          <span className="statnum strong">{fmtMoney(rep.cost.completed_total)}</span>
-          <span className="statlabel">هزینه برآورد تکمیل‌شده‌ها</span>
-        </div>
       </div>
 
       <div className="reportgrid">
@@ -212,11 +207,6 @@ export default function ReportsPage({ user, onOpen }) {
           </div>
           <p className="muted small" style={{ marginTop: 12 }}>
             میانگین مدت کل چرخه کار (از ثبت تا تائید نهایی): <strong>{fmtCycle(rep.avg_cycle_seconds)}</strong>
-            {rep.cost.completed_avg > 0 && (
-              <>
-                {' '}— میانگین برآورد هزینه تکمیل‌شده‌ها: <strong>{fmtMoney(rep.cost.completed_avg)}</strong>
-              </>
-            )}
           </p>
         </div>
       </div>

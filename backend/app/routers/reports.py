@@ -159,9 +159,6 @@ def reports_summary(user: User = Depends(get_current_user), db: Session = Depend
     by_status = Counter(r.status for r in reqs)
     by_priority = Counter(r.priority for r in reqs)
 
-    cost_completed = [r.estimated_cost for r in reqs if r.status == Status.completed and r.estimated_cost is not None]
-    cost_all = [r.estimated_cost for r in reqs if r.estimated_cost is not None]
-
     logs_by_req = _logs_by_request(user, db, reqs)
     now = _utcnow_naive()
     cutoff = now - timedelta(days=30)
@@ -212,11 +209,6 @@ def reports_summary(user: User = Depends(get_current_user), db: Session = Depend
             for a in ["create", "submit", "sales", "warehouse", "technical", "finance", "final", "reject"]
         },
         "avg_cycle_seconds": _avg(cycle_times),
-        "cost": {
-            "completed_total": sum(cost_completed),
-            "completed_avg": _avg(cost_completed) or 0,
-            "visible_total": sum(cost_all),
-        },
         "recent_30d": recent,
         "slowest": sorted(stuck, key=lambda x: -x["days_stuck"])[:8],
     }
@@ -240,7 +232,6 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
             "سازمان",
             "وضعیت",
             "اولویت",
-            "برآورد هزینه (ریال)",
             "تاریخ ثبت",
             "آخرین تغییر",
             "روز از آخرین جابه‌جایی",
@@ -257,7 +248,6 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
                 r.org_name,
                 STATUS_FA[r.status],
                 PRIORITY_FA[r.priority],
-                r.estimated_cost if r.estimated_cost is not None else "",
                 r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",
                 r.updated_at.strftime("%Y-%m-%d %H:%M") if r.updated_at else "",
                 stuck_days,
@@ -444,7 +434,6 @@ def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Ses
             "سازمان",
             "ثبت‌کننده",
             "اولویت",
-            "برآورد هزینه (ریال)",
             "تاریخ ثبت",
             "روز از آخرین جابه‌جایی",
         ]
@@ -459,7 +448,6 @@ def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Ses
                 r.org_name,
                 r.creator.full_name if r.creator else "کاربر حذف‌شده",
                 PRIORITY_FA[r.priority],
-                r.estimated_cost if r.estimated_cost is not None else "",
                 r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",
                 stuck_days,
             ]

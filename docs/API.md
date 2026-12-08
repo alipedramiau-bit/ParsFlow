@@ -87,11 +87,13 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `POST /api/requests/{id}/sales` | بخش `sales` | تایید فروش → مرحله انتخابی (پیش‌فرض: انبار)، یا رد |
 | `POST /api/requests/{id}/warehouse` | بخش `warehouse` | تامین تجهیزات → مرحله انتخابی (پیش‌فرض: فنی)، یا رد |
 | `POST /api/requests/{id}/technical` | بخش `technical` | تایید فنی → مرحله انتخابی (پیش‌فرض: مالی)، یا رد |
-| `POST /api/requests/{id}/finance` | بخش `finance` | برآورد هزینه → مرحله انتخابی (پیش‌فرض: تائید نهایی)، یا رد |
+| `POST /api/requests/{id}/finance` | بخش `finance` | تایید مالی → مرحله انتخابی (پیش‌فرض: تائید نهایی)، یا رد |
 | `POST /api/requests/{id}/final` | بخش `final` | تائید نهایی (اتمام چرخه)، بازگشت به مرحله قبل با `to_stage`، یا رد |
 | `GET /api/requests/{id}/scores` | فقط منیجر | امتیازهای کیفیت ثبت‌شده برای مراحل این درخواست |
 | `POST /api/requests/{id}/scores` | فقط منیجر | ثبت یا به‌روزرسانی امتیاز کیفیت یک مرحله (۰ تا ۱۰۰ + توضیح) |
 | `POST /api/requests/{id}/stage-state` | بخشِ مرحله فعلی یا منیجر | ثبت وضعیت کاری مرحله جاری: `in_progress` (در حال انجام) / `under_review` (در حالت بررسی) / `stopped` (متوقف) + یک توضیح دلیل — در تاریخچه درخواست هم ثبت می‌شود؛ روی درخواست‌های تکمیل/ردشده ۴۰۰ |
+| `POST /api/requests/{id}/opinion` | بخشِ مرحله فعلی یا منیجر | ثبت/ویرایش «نظر کاربر» درباره بخش ارجاع‌شده (`{"text": ...}`) — برای هر (درخواست، مرحله) یک نظر؛ ثبت دوباره = ویرایش؛ در تاریخچه ثبت می‌شود |
+| `DELETE /api/requests/{id}/opinion` | نویسنده نظر یا منیجر | لغو نظر کاربر مرحله جاری — حذف کامل رکورد با ثبت در تاریخچه |
 | `GET /api/requests/{id}/deadlines` | مجاز مشاهده | همه مهلت زمانی‌های تعیین‌شده برای مراحل این درخواست با وضعیت لحظه‌ای تایمر (`remaining_seconds`، `timer_status`: running/paused/expired/pending) |
 | `POST /api/requests/{id}/deadlines` | فقط منیجر | تعیین/ویرایش مهلت زمانی یک مرحله بر حسب `days` و `hours` (جمع > ۰) + توضیح اختیاری — تایمر مرحله جاری بلافاصله شروع می‌شود؛ تایمر مراحل آینده با ورود درخواست به آن مرحله خودکار شروع می‌شود |
 | `POST /api/requests/{id}/deadlines/{stage}/pause` | بخش همان مرحله یا منیجر | توقف موقت تایمر — **ثبت دلیل الزامی** (حداقل ۳ نویسه)؛ شمارش منجمد می‌شود و در تاریخچه ثبت می‌ماند |
@@ -113,15 +115,14 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `GET /api/messages/unread-count` | همه | تعداد پیام‌های خوانده‌نشده (باج منو) |
 | `GET /api/messages/inbox` | همه | صندوق دریافت کاربر جاری |
 | `GET /api/messages/sent` | همه | صندوق ارسال کاربر جاری |
-| `GET /api/messages/all` | منیجر | همه پیام‌های سامانه با نام فرستنده و گیرنده — نمای مدیریتی |
 | `POST /api/messages` | همه | ارسال پیام به یک کاربر (multipart با فایل‌های ضمیمه) |
-| `GET /api/messages/{id}` | فرستنده، گیرنده یا منیجر | جزئیات پیام — باز کردن توسط گیرنده آن را خوانده‌شده ثبت می‌کند؛ باز کردن توسط منیجر وضعیت گیرنده را تغییر نمی‌دهد |
-| `GET /api/messages/attachments/{id}/download` | فرستنده، گیرنده یا منیجر | دانلود فایل ضمیمه پیام |
+| `GET /api/messages/{id}` | فرستنده یا گیرنده | جزئیات پیام — هر کاربر فقط پیام‌های متعلق به خودش را می‌بیند (از نسخه ۱٫۱۲ نمای «همه پیام‌ها» حذف شده است)؛ باز کردن توسط گیرنده آن را خوانده‌شده ثبت می‌کند |
+| `GET /api/messages/attachments/{id}/download` | فرستنده یا گیرنده | دانلود فایل ضمیمه پیام |
 | `GET /api/stage-groups` | همه | فهرست گروه‌های مراحل — گروه پیش‌فرض «گروه اصلی» اول؛ برای فرم ثبت درخواست و نوار مراحل |
 | `POST /api/stage-groups` | فقط منیجر | تعریف گروه مراحل: `{"name": "فرآیند سبک", "sections": ["sales","finance"]}` — فقط بخش‌های میانی، بدون تکرار، حداقل یک مرحله |
-| `PATCH /api/stage-groups/{id}` | فقط منیجر | ویرایش نام/ترتیب گروه — گروه اصلی قابل ویرایش نیست |
+| `PATCH /api/stage-groups/{id}` | فقط منیجر | ویرایش گروه: افزودن/کم‌کردن و جابه‌جایی مراحل + نام — «گروه اصلی» هم قابل ویرایش است (فقط مراحلش تغییر می‌کند و نامش ثابت می‌ماند) |
 | `DELETE /api/stage-groups/{id}` | فقط منیجر | حذف گروه — گروه اصلی و گروه در حال استفاده در درخواست‌ها حذف نمی‌شوند |
-| `POST /api/requests` | کارشناس ثبت | ثبت درخواست اولیه — فیلد اختیاری `stage_group_id` برای انتخاب گروه مراحل (خالی = گروه اصلی) |
+| `POST /api/requests` | کارشناس ثبت | ثبت درخواست اولیه — فیلد اختیاری `stage_group_id` برای انتخاب گروه مراحل؛ اگر داده نشود گروه پیش‌فرض سیستم («گروه اصلی» ویرایش‌پذیر) خودکار نسبت داده می‌شود |
 | `GET /api/alarms` | همه | باکس آلارم من — قبل از پاسخ، موتور آلارم توقف‌های در جریان را بررسی می‌کند؛ فقط آلارم‌های فعال (نه در توقف موقت و نه حذف‌شده)؛ هر آلارم `modal_interval_minutes` قاعده مولد خود را دارد (بازه نمایش دوباره مودال — صفر = فقط لحظه ورود) |
 | `GET /api/alarms/count` | همه | تعداد آلارم‌های فعال من — باج زنگ آلارم |
 | `POST /api/alarms/{id}/snooze` | صاحب آلارم | توقف موقت نمایش آلارم با `{"minutes": 5..1440}` — پس از پایان مدت آلارم خودکار فعال می‌شود |
@@ -214,7 +215,6 @@ curl -X POST http://localhost:8003/api/auth/login \
   "org_name": "شهرداری منطقه ۵",
   "priority": "high",
   "status": "finance",
-  "estimated_cost": 1250000000,
   "created_at": "2026-11-28T08:30:00",
   "updated_at": "2026-11-28T10:12:40",
   "creator": { "id": 2, "username": "requester", "full_name": "رضا محمدی — کارشناس درخواست", "role": "user", "is_active": true, "sections": ["initial"] }
@@ -233,12 +233,14 @@ curl -X POST http://localhost:8003/api/auth/login \
 | `final_note` | string \| null | نظر تائید نهایی |
 | `attachments` | `AttachmentOut[]` | فهرست ضمیمه‌ها |
 | `logs` | `LogOut[]` | تاریخچه کامل به ترتیب زمان |
+| `stage_opinions` | `StageOpinionOut[]` | نظرهای کاربران درباره بخش ارجاع‌شده — برای هر مرحله حداکثر یک نظر |
+| `stage_group_id` / `stage_group_name` / `stage_group_sections` / `stage_durations` | int / string / string[] / object | گروه مراحل درخواست و زمان اجرا و تکمیل هر مرحله (دقیقه) |
 
 `AttachmentOut`: `{ id, original_name, size, created_at }` — نام ذخیره‌شده روی دیسک هرگز در پاسخ نمی‌آید.
 
-`LogOut`: `{ id, from_status, to_status, action, note, created_at, actor }` — `actor` همان `UserOut` است.
+`LogOut`: `{ id, from_status, to_status, action, note, created_at, actor }` — `actor` همان `UserOut` است؛ اقدام‌های نظر کاربر: `opinion_set`، `opinion_updated`، `opinion_removed`.
 
-`estimated_cost` بر حسب **ریال** و از نوع صحیح بزرگ (BigInteger) است.
+`StageOpinionOut`: `{ id, stage, body, created_at, updated_at, author }` — `stage` مرحله ارجاع‌شده‌ای است که نظر درباره آن ثبت شده.
 
 ## ثبت و مشاهده درخواست
 
@@ -289,7 +291,7 @@ curl -X POST http://localhost:8003/api/requests \
 | `/{id}/sales` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `sales`؛ پیش‌فرض → `warehouse` |
 | `/{id}/warehouse` | `{"approve": true, "note": "", "to_stage": "technical"}` | فقط از وضعیت `warehouse`؛ پیش‌فرض → `technical` |
 | `/{id}/technical` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `technical`؛ پیش‌فرض → `finance` |
-| `/{id}/finance` | `{"approve": true, "estimated_cost": 1250000000, "note": "", "to_stage": "final"}` | هزینه **الزامی**، عدد صحیح ≥ ۰ (ریال)؛ فقط از وضعیت `finance`؛ پیش‌فرض → `final_approval` |
+| `/{id}/finance` | `{"approve": true, "note": "", "to_stage": "final"}` | `note` اختیاری → `finance_note`؛ فقط از وضعیت `finance`؛ پیش‌فرض → `final_approval` — گزینه برآورد هزینه از نسخه ۱٫۱۲ حذف شده است |
 | `/{id}/final` | `{"approve": true, "note": "", "to_stage": "finance"}` | فقط از وضعیت `final_approval`؛ **بدون** `to_stage` → `completed` |
 
 همه یادداشت‌ها حداکثر ۲۰۰۰ کاراکتر دارند. **`to_stage` (اختیاری، از نسخه ۱٫۲):** مرحله مقصد را کاربرِ همان مرحله انتخاب می‌کند — یکی از `initial/sales/warehouse/technical/finance/final`؛ پرش چند مرحله رو به جلو یا بازگشت به مرحله قبل هر دو مجازند، فقط انتخاب **همان مرحله فعلی** → `400`. مقدار ناشناخته → `422`. هر بخش عملیاتی با `approve:false` درخواست را به `rejected` می‌برد (وضعیت پایانی؛ `to_stage` نادیده گرفته می‌شود). اقدام در وضعیت نامناسب → `400`؛ اقدام بدون دسترسی بخش → `403`.
@@ -326,13 +328,12 @@ curl -o boq.xlsx -H "Authorization: Bearer $TOKEN" \
 | `stage_dwell` | میانگین توقف (ثانیه) در هر یک از ۶ مرحله چرخه — از فاصله رکوردهای `StageLog` محاسبه می‌شود |
 | `throughput` | تعداد اقدام ثبت‌شده هر بخش (`create`، `submit`، …، `reject`) |
 | `avg_cycle_seconds` | میانگین مدت کل چرخه کار درخواست‌های تکمیل‌شده |
-| `cost` | جمع و میانگین `estimated_cost` تکمیل‌شده‌ها + جمع همه قابل مشاهده‌ها (ریال) |
 | `recent_30d` | روند ۳۰ روز اخیر: ثبت‌شده / تکمیل‌شده / ردشده |
 | `slowest` | تا ۸ درخواست فعال با بیشترین روز بی‌جابه‌جایی (id، عنوان، سازمان، وضعیت، اولویت، `days_stuck`) |
 
 ### `GET /api/reports/requests.csv`
 
-خروجی CSV با سرستون فارسی (شناسه، عنوان، سازمان، وضعیت، اولویت، برآورد هزینه، تاریخ‌ها، روز از آخرین جابه‌جایی) و BOM برای نمایش درست فارسی در اکسل؛ نام فایل `wparsa-report-YYYYMMDD.csv`.
+خروجی CSV با سرستون فارسی (شماره، شناسه، عنوان، سازمان، وضعیت، اولویت، تاریخ‌ها، روز از آخرین جابه‌جایی) و BOM برای نمایش درست فارسی در اکسل؛ نام فایل `wparsa-report-YYYYMMDD.csv`.
 
 ## امتیاز کیفیت مراحل
 

@@ -90,7 +90,9 @@ class WorkRequest(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     priority: Mapped[Priority] = mapped_column(SAEnum(Priority), default=Priority.normal)
     status: Mapped[Status] = mapped_column(SAEnum(Status), default=Status.initial)
-    estimated_cost: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # ریال — در بخش مالی ثبت می‌شود
+    # منسوخ (نسخه ۱٫۱۲): گزینه «برآورد هزینه» از برنامه حذف شد — ستون فقط برای حفظ
+    # داده ثبت‌شده نسخه‌های قبلی می‌ماند و دیگر ثبت/نمایش نمی‌شود
+    estimated_cost: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     sales_note: Mapped[str | None] = mapped_column(Text, nullable=True)      # توضیح دپارتمان فروش
     warehouse_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # توضیح دپارتمان انبار
     technical_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # نظر دپارتمان فنی
@@ -129,6 +131,14 @@ class WorkRequest(Base):
     logs: Mapped[list["StageLog"]] = relationship(
         back_populates="request", cascade="all, delete-orphan", order_by="StageLog.id"
     )
+    opinions: Mapped[list["StageOpinion"]] = relationship(
+        back_populates="request", cascade="all, delete-orphan", order_by="StageOpinion.id"
+    )
+
+    @property
+    def stage_opinions(self) -> list["StageOpinion"]:
+        """نظرهای کاربران این درخواست — نام فیلد خروجی API (هم‌نام با اسکیما)"""
+        return self.opinions
 
     @property
     def current_deadline(self) -> "StageDeadline | None":
@@ -238,9 +248,30 @@ class StageLog(Base):
     actor: Mapped["User"] = relationship(foreign_keys=[actor_id])
 
 
+class StageOpinion(Base):
+    """نظر کاربر درباره بخش ارجاع‌شده — کاربران همان بخش (یا منیجر) برای مرحله جاری درخواست
+    یک نظر با عنوان «نظر کاربر» ثبت می‌کنند و نویسنده (یا منیجر) می‌تواند آن را لغو کند.
+
+    برای هر (درخواست، مرحله) یک رکورد: ثبت دوباره نظر همان مرحله رکورد قبلی را به‌روزرسانی می‌کند
+    و «لغو نظر» رکورد را حذف می‌کند؛ نظر مراحل قبلی پس از جابه‌جایی درخواست به‌عنوان تاریخچه می‌ماند."""
+
+    __tablename__ = "stage_opinions"
+    __table_args__ = (UniqueConstraint("request_id", "stage", name="uq_opinion_request_stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
+    stage: Mapped[Section] = mapped_column(SAEnum(Section))  # مرحله ارجاع‌شده‌ای که نظر درباره آن است
+    body: Mapped[str] = mapped_column(Text)                  # متن نظر کاربر
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    request: Mapped["WorkRequest"] = relationship(back_populates="opinions")
+    author: Mapped["User"] = relationship(foreign_keys=[author_id])
+
+
 class Message(Base):
     """پیام داخلی بین کاربران — باکس پیام هر کاربر (دریافتی‌ها و ارسالی‌ها)"""
-
     __tablename__ = "messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -346,8 +377,9 @@ class StageGroup(Base):
     """گروه مراحل — ادمین بخش‌های میانی چرخه کار را به‌صورت یک گروه نام‌دار و مرتب تعریف می‌کند
     و درخواست روی جریان گروه خودش پیش می‌رود (درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند).
 
-    «گروه اصلی» گروه پیش‌فرض سیستم است (فروش → انبار → فنی → مالی) — قابل ویرایش و حذف نیست؛
-    با تغییر گروهِ انتخابی، مراحل همان گروه در فرم ثبت و نوار مراحل دیده می‌شوند."""
+    «گروه اصلی» گروه پیش‌فرض سیستم است — ادمین می‌تواند مراحلش را افزودن/کم‌کردن و جابه‌جا کند
+    ولی حذف کل گروه ممکن نیست و نامش ثابت می‌ماند؛ با تغییر گروهِ انتخابی، مراحل همان گروه
+    در فرم ثبت و نوار مراحل دیده می‌شوند."""
 
     __tablename__ = "stage_groups"
 

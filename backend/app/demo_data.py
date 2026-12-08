@@ -168,8 +168,7 @@ def seed_demo_requests(db: Session) -> int:
     r.sales_note = "تایید فروش؛ ارجاع به انبار."
     r.warehouse_note = "UPS و باتری‌ها تأمین شد."
     r.technical_note = "تأیید فنی؛ اجرا خارج از ساعت کاری انجام شود."
-    r.finance_note = "برآورد پس از استعلام بازار تأیید شد."
-    r.estimated_cost = 1_250_000_000
+    r.finance_note = "هزینه‌ها پس از استعلام بازار به تایید رسید."
     _log(db, r, "sales", Status.warehouse, sales, r.sales_note, at=_ago(days=5), from_status=Status.sales)
     _log(db, r, "warehouse", Status.technical, warehouse, r.warehouse_note, at=_ago(days=4), from_status=Status.warehouse)
     _log(db, r, "technical", Status.finance, technical, r.technical_note, at=_ago(days=3), from_status=Status.technical)
@@ -190,9 +189,8 @@ def seed_demo_requests(db: Session) -> int:
     r.sales_note = "تایید فروش؛ ارجاع به انبار."
     r.warehouse_note = "کل تجهیزات پروژه تأمین شد."
     r.technical_note = "تأیید فنی شد؛ نقشه نهایی اجرا پیوست است."
-    r.finance_note = "برآورد نهایی هزینه به تأیید رسید."
+    r.finance_note = "تایید مالی انجام شد."
     r.final_note = "تائید نهایی انجام شد؛ کیفیت کار مطلوب است."
-    r.estimated_cost = 2_100_000_000
     _log(db, r, "sales", Status.warehouse, sales, r.sales_note, at=_ago(days=8), from_status=Status.sales)
     _log(db, r, "warehouse", Status.technical, warehouse, r.warehouse_note, at=_ago(days=7), from_status=Status.warehouse)
     _log(db, r, "technical", Status.finance, technical, r.technical_note, at=_ago(days=6), from_status=Status.technical)
@@ -248,18 +246,18 @@ def seed_demo_messages(db: Session) -> int:
         (
             manager, requester, "پاسخ: هماهنگی جلسه بررسی پیشنهاد مخابرات استان",
             "سلام، وقت بخیر. جلسه بررسی پیشنهادها چهارشنبه ساعت ۱۰ صبح در اتاق جلسات برگزار می‌شود؛ "
-            "خلاصه فنی و برآورد اولیه فروش را هم همراه بیاورید.",
+            "خلاصه فنی و پیش‌پرونده فروش را هم همراه بیاورید.",
             _ago(days=1, hours=18), True, _ago(days=1, hours=12),
         ),
         (
-            sales, finance, "درخواست برآورد هزینه سامانه دوربین مداربسته",
+            sales, finance, "درخواست استعلام هزینه سامانه دوربین مداربسته",
             "سلام، مشتری «شرکت پخش فرآورده» منتظر پیش‌فاکتور سامانه دوربین مداربسته انبار مرکزی است. "
-            "لطفاً برآورد هزینه تجهیزات و نصب را برای من بفرستید تا به مشتری اعلام کنم.",
+            "لطفاً هزینه تجهیزات و نصب را استعلام کنید و برای من بفرستید تا به مشتری اعلام کنم.",
             _ago(days=1), True, _ago(hours=20),
         ),
         (
-            finance, sales, "پاسخ: درخواست برآورد هزینه سامانه دوربین مداربسته",
-            "سلام، برآورد اولیه آماده شد: تجهیزات شامل ۱۶ دوربین، NVR و کابل‌کشی حدود ۸۵۰ میلیون ریال و "
+            finance, sales, "پاسخ: درخواست استعلام هزینه سامانه دوربین مداربسته",
+            "سلام، استعلام آماده شد: تجهیزات شامل ۱۶ دوربین، NVR و کابل‌کشی حدود ۸۵۰ میلیون ریال و "
             "نصب و راه‌اندازی حدود ۱۵۰ میلیون ریال است. جزئیات کامل در فایل پیوست جلسه ارائه می‌شود.",
             _ago(hours=20), False, None,
         ),

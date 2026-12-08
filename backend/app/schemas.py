@@ -84,7 +84,6 @@ class RequestBrief(BaseModel):
     org_name: str
     priority: Priority
     status: Status
-    estimated_cost: Optional[int] = None
     created_at: datetime
     updated_at: datetime
     creator: Optional[UserOut] = None  # اگر ثبت‌کننده از نسخه‌های قدیمی حذف شده باشد null است — «کاربر حذف‌شده»
@@ -126,13 +125,36 @@ class RequestOut(RequestBrief):
     stage_group_name: str = "گروه اصلی"
     stage_group_sections: list[str] = []
     stage_durations: dict[str, float] = {}
+    # نظر کاربر درباره بخش ارجاع‌شده — برای هر مرحله حداکثر یک نظر (ثبت دوباره = ویرایش، لغو = حذف)
+    stage_opinions: list["StageOpinionOut"] = []
+
+
+# ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
+
+
+class OpinionSet(BaseModel):
+    """ثبت/ویرایش نظر کاربر درباره مرحله جاری — متن الزامی"""
+
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class StageOpinionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stage: Section
+    body: str
+    created_at: datetime
+    updated_at: datetime
+    author: Optional[UserOut] = None
 
 
 # ---------- گروه‌های مراحل (تعریف توسط ادمین) ----------
 
 
 class StageGroupIn(BaseModel):
-    """تعریف/ویرایش گروه مراحل — ترتیب بخش‌های میانی جریان؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند"""
+    """تعریف/ویرایش گروه مراحل — ترتیب بخش‌های میانی جریان؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند.
+    ویرایش «گروه اصلی» فقط مراحل را تغییر می‌دهد و نام آن ثابت می‌ماند (روتر اعمال می‌کند)"""
 
     name: str = Field(..., min_length=2, max_length=120)
     sections: list[Section] = Field(..., min_length=1, max_length=4)
@@ -189,8 +211,9 @@ class TechnicalIn(BaseModel):
 
 
 class FinanceIn(BaseModel):
+    """تایید مالی — گزینه «برآورد هزینه» در نسخه ۱٫۱۲ حذف شد؛ فقط توضیح اختیاری و مقصد"""
+
     approve: bool = True
-    estimated_cost: int = Field(..., ge=0, description="برآورد هزینه به ریال")
     note: str = Field("", max_length=2000)
     to_stage: Optional[Section] = None
 
@@ -352,5 +375,7 @@ class AlarmOut(BaseModel):
     request_code: Optional[int] = None
     modal_interval_minutes: Optional[int] = None  # بازه نمایش دوباره مودال طبق قاعده مولد — None/۰ = فقط لحظه ورود
 
-# حل ارجاع فوروارد — RequestBrief به DeadlineOut (تعریف‌شده در پایین فایل) ارجاع می‌دهد
+# حل ارجاع فوروارد — RequestBrief به DeadlineOut (تعریف‌شده در پایین فایل) و RequestOut به
+# StageOpinionOut (تعریف‌شده بلافاصله بعد از آن) ارجاع می‌دهند
 RequestBrief.model_rebuild()
+RequestOut.model_rebuild()

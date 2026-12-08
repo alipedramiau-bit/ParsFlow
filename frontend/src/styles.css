@@ -1564,6 +1564,20 @@ button.sschip.opt.sel {
   margin-bottom: 8px;
 }
 
+/* ---------- نظر کاربر درباره بخش ارجاع‌شده ---------- */
+.opinionlist {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.opinionrow {
+  font-size: 0.88rem;
+  line-height: 1.9;
+}
+
 /* ---------- نسخه ۱٫۷٫۰: شماره درخواست، سطل حذف‌شده‌ها، گزارش باکس، نشست ۱۵ دقیقه‌ای ---------- */
 .alert.notice {
   background: #e0f2fe;

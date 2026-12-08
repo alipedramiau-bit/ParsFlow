@@ -31,11 +31,13 @@ function GroupFlow({ sections }) {
 }
 
 /** راهبری گروه‌های مراحل — فقط ادمین سامانه (منیجر): ترتیب بخش‌های میانی چرخه کار را
-    به‌صورت گروه نام‌دار تعریف می‌کند؛ «گروه اصلی» پیش‌فرض سیستم و غیرقابل تغییر است */
+    به‌صورت گروه نام‌دار تعریف می‌کند و می‌تواند مراحل هر گروه را اضافه/کم کند و جابه‌جا نماید؛
+    «گروه اصلی» پیش‌فرض سیستم است — حذف آن ممکن نیست ولی مراحلش قابل ویرایش است */
 export default function StageGroups({ onBack }) {
   const [groups, setGroups] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [editingId, setEditingId] = useState(null)
+  const [editingDefault, setEditingDefault] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -72,16 +74,17 @@ export default function StageGroups({ onBack }) {
     setError('')
     setMsg('')
     try {
-      const body = { name: form.name, sections: form.sections }
+      const body = { name: editingDefault ? 'گروه اصلی' : form.name, sections: form.sections }
       if (editingId) {
         await api(`/stage-groups/${editingId}`, { method: 'PATCH', body })
-        setMsg(`گروه مراحل «${form.name}» ویرایش شد`)
+        setMsg(`گروه مراحل «${editingDefault ? 'گروه اصلی' : form.name}» ویرایش شد`)
       } else {
         await api('/stage-groups', { method: 'POST', body })
         setMsg(`گروه مراحل «${form.name}» تعریف شد — درخواست‌های جدید می‌توانند از آن استفاده کنند`)
       }
       setForm(EMPTY)
       setEditingId(null)
+      setEditingDefault(false)
       await load()
     } catch (e2) {
       setError(e2.message)
@@ -100,6 +103,7 @@ export default function StageGroups({ onBack }) {
       setMsg(`گروه مراحل «${grp.name}» حذف شد`)
       if (editingId === grp.id) {
         setEditingId(null)
+        setEditingDefault(false)
         setForm(EMPTY)
       }
       await load()
@@ -116,7 +120,7 @@ export default function StageGroups({ onBack }) {
         <div>
           <h1>گروه‌های مراحل</h1>
           <p className="muted">
-            هر گروه، ترتیب بخش‌های میانی چرخه کار را تعیین می‌کند — درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند. در فرم ثبت درخواست، با تغییر گروه، مراحل همان گروه دیده می‌شود و درخواست روی جریان گروه خودش پیش می‌رود. «گروه اصلی» پیش‌فرض سیستم است و قابل ویرایش یا حذف نیست.
+            هر گروه، ترتیب بخش‌های میانی چرخه کار را تعیین می‌کند — درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند. ادمین می‌تواند در هر گروه مرحله اضافه یا کم کند و ترتیب را عوض کند. در فرم ثبت درخواست، با تغییر گروه، مراحل همان گروه دیده می‌شود و درخواست روی جریان گروه خودش پیش می‌رود. «گروه اصلی» پیش‌فرض سیستم است — حذف آن ممکن نیست ولی مراحلش قابل ویرایش است.
           </p>
         </div>
         <button className="btn ghost back" onClick={onBack}>
@@ -128,7 +132,7 @@ export default function StageGroups({ onBack }) {
       {msg && <div className="alert success">{msg}</div>}
 
       <div className="card">
-        <h2>{editingId ? 'ویرایش گروه مراحل' : 'تعریف گروه مراحل جدید'}</h2>
+        <h2>{editingId ? (editingDefault ? 'ویرایش مراحل گروه اصلی' : 'ویرایش گروه مراحل') : 'تعریف گروه مراحل جدید'}</h2>
         <form className="form" onSubmit={submit}>
           <label>
             نام گروه <span className="req">*</span>
@@ -137,10 +141,13 @@ export default function StageGroups({ onBack }) {
             required
             minLength={2}
             maxLength={120}
+            disabled={editingDefault}
+            title={editingDefault ? 'نام گروه اصلی پیش‌فرض سیستم ثابت است — فقط مراحل قابل تغییرند' : undefined}
             placeholder="مثلاً: فرآیند سبک، چرخه تامین سریع"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
+          {editingDefault && <p className="muted small">نام «گروه اصلی» ثابت است؛ فقط مراحل جریان را اضافه/کم کنید یا جابه‌جا کنید.</p>}
           <label>
             مراحل جریان <span className="muted">(به‌ترتیب — کلیک روی نام برای افزودن)</span>
           </label>
@@ -180,6 +187,7 @@ export default function StageGroups({ onBack }) {
                 disabled={busy}
                 onClick={() => {
                   setEditingId(null)
+                  setEditingDefault(false)
                   setForm(EMPTY)
                 }}
               >
@@ -196,24 +204,25 @@ export default function StageGroups({ onBack }) {
             <h2>{g.name}</h2>
             {g.is_default && <span className="badge onbadge">پیش‌فرض سیستم</span>}
             <span className="muted small">{faDigits(g.sections.length)} مرحله میانی</span>
-            {!g.is_default && (
-              <span className="groupactions">
-                <button
-                  className="btn small"
-                  disabled={busy}
-                  onClick={() => {
-                    setEditingId(g.id)
-                    setForm({ name: g.name, sections: [...g.sections] })
-                    window.scrollTo({ top: 0, behavior: 'smooth' })
-                  }}
-                >
-                  ویرایش
-                </button>
+            <span className="groupactions">
+              <button
+                className="btn small"
+                disabled={busy}
+                onClick={() => {
+                  setEditingId(g.id)
+                  setEditingDefault(g.is_default)
+                  setForm({ name: g.name, sections: [...g.sections] })
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
+                }}
+              >
+                {g.is_default ? 'ویرایش مراحل' : 'ویرایش'}
+              </button>
+              {!g.is_default && (
                 <button className="btn small danger" disabled={busy} onClick={() => remove(g)}>
                   حذف
                 </button>
-              </span>
-            )}
+              )}
+            </span>
           </div>
           <GroupFlow sections={g.sections} />
           <div className="muted small">
