@@ -12,7 +12,7 @@ from .auth import hash_password
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_alarm_rule, seed_demo_messages, seed_demo_requests
 from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
-from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, stage_groups, users
+from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, stage_groups, stage_units, users
 
 # کاربران نمونه (در اولین اجرا ساخته می‌شوند) — رمزها را در استقرار واقعی عوض کنید
 # دسترسی هر کاربر با فهرست بخش‌ها تعیین می‌شود؛ منیجر کاربران و دسترسی‌ها را مدیریت می‌کند
@@ -95,6 +95,63 @@ def _migrate_additive() -> None:
         print(f"مهاجرت افزودنی کامل شد — {added} ستون به جدول‌های موجود اضافه شد")
 
 
+def _rebuild_group_items() -> None:
+    """مهاجرت نسخه ۱٫۱۳: جدول stage_group_items نسخه‌های قبل از واحدهای سفارشی، ستون section
+    از نوع Enum NOT NULL با قید uq_group_section داشت — کلید مرحله حالا رشته‌ای است (stage_key:
+    مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی). بازسازی جدول با حفظ کامل داده‌های گروه‌ها."""
+    insp = inspect(engine)
+    if not insp.has_table("stage_group_items"):
+        return
+    cols = {c["name"] for c in insp.get_columns("stage_group_items")}
+    if "section" not in cols:
+        return  # ساختار جدید (کلید رشته‌ای) است — کاری لازم نیست
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE stage_group_items_new ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "group_id INTEGER NOT NULL REFERENCES stage_groups (id), "
+            "stage_key VARCHAR(40) NOT NULL, "
+            "position INTEGER NOT NULL, "
+            "CONSTRAINT uq_group_stage_key UNIQUE (group_id, stage_key))"
+        ))
+        conn.execute(text(
+            "INSERT INTO stage_group_items_new (id, group_id, stage_key, position) "
+            "SELECT id, group_id, section, position FROM stage_group_items"
+        ))
+        conn.execute(text("DROP TABLE stage_group_items"))
+        conn.execute(text("ALTER TABLE stage_group_items_new RENAME TO stage_group_items"))
+    print("جدول stage_group_items به ساختار کلید رشته‌ای مراحل ارتقا یافت (مهاجرت خودکار — داده‌ها حفظ شد)")
+
+
+def _rebuild_stage_tables() -> None:
+    """مهاجرت نسخه ۱٫۱۳ (ادامه): جدول‌های stage_deadlines/stage_opinions/stage_scores ستون stage
+    NOT NULL داشتند — برای پشتیبانی از واحدهای سفارشی باید nullable شود و ستون stage_unit_id
+    بگیرد. بازسازی هر جدول قدیمی با حفظ کامل رکوردها (stage_unit_id رکوردهای قدیمی NULL می‌ماند)."""
+    from sqlalchemy.schema import CreateTable
+
+    from .models import StageDeadline, StageOpinion, StageScore  # import محلی برای پرهیز از چرخه import
+
+    insp = inspect(engine)
+    for table in (StageDeadline.__table__, StageOpinion.__table__, StageScore.__table__):
+        tname = table.name
+        if not insp.has_table(tname):
+            continue
+        cols = {c["name"] for c in insp.get_columns(tname)}
+        if "stage_unit_id" in cols:
+            continue  # ستون واحد از قبل هست — جدول نسخه‌های قبلیِ همین مهاجرت است
+        legacy_cols = [c.name for c in table.columns if c.name != "stage_unit_id"]
+        ddl = str(CreateTable(table).compile(dialect=engine.dialect))
+        new_name = f"{tname}_new"
+        ddl = ddl.replace(f'"{tname}"', f'"{new_name}"', 1).replace(f"{tname}", new_name, 1)
+        col_list = ", ".join(legacy_cols)
+        with engine.begin() as conn:
+            conn.execute(text(ddl))
+            conn.execute(text(f"INSERT INTO {new_name} ({col_list}) SELECT {col_list} FROM {tname}"))
+            conn.execute(text(f"DROP TABLE {tname}"))
+            conn.execute(text(f"ALTER TABLE {new_name} RENAME TO {tname}"))
+        print(f"جدول {tname} برای پشتیبانی واحدهای سفارشی بازسازی شد (مهاجرت خودکار — داده‌ها حفظ شد)")
+
+
 # چک اسکیما در زمان import — پیش از شروع uvicorn تا پیام خطا بدون traceback نمایش داده شود
 _ensure_schema_is_current()
 
@@ -117,6 +174,10 @@ def _backfill_request_codes() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    # بازسازی جدول‌های قدیمی باید پیش از مهاجرت افزاینده انجام شود تا ستون‌های جدید (مثل
+    # stage_unit_id خالی) به جدول‌های قدیمی اضافه نشوند و بازسازی با داده کامل اجرا شود
+    _rebuild_group_items()
+    _rebuild_stage_tables()
     _migrate_additive()
     db = SessionLocal()
     try:
@@ -176,6 +237,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(users.router)
 app.include_router(requests.router)
+app.include_router(stage_units.router)
 app.include_router(stage_groups.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)

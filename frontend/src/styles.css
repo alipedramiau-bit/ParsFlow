@@ -2051,3 +2051,56 @@ button.sschip.opt.sel {
     width: 10px;
   }
 }
+
+/* ---------- واحدهای سفارشی مراحل ---------- */
+.unitformrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.unitformrow input {
+  flex: 1;
+  min-width: 0;
+}
+.unitlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.unitrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.unitrow .unitname {
+  font-weight: 600;
+}
+.unitrow .btn {
+  margin-inline-start: 0;
+}
+.unitadder {
+  padding: 4px 8px;
+  border: 1px dashed #94a3b8;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 0.85rem;
+}
+.orderchip.unitchip {
+  background: #f0fdfa;
+  border-color: #14b8a6;
+  color: #0f766e;
+}
+@media (max-width: 640px) {
+  .unitformrow {
+    flex-wrap: wrap;
+  }
+  .unitrow {
+    flex-wrap: wrap;
+  }
+}

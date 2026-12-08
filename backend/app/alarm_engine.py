@@ -11,7 +11,7 @@
 - POST /requests/{rid}/deadlines/{stage}/resume: پیش از ادامه تایمر، توقف تازه تمام‌شده بررسی می‌شود
 """
 from sqlalchemy.orm import Session, selectinload
-from .models import Alarm, AlarmRule, Role, Section, StageDeadline, User, WorkRequest, naive_utcnow
+from .models import Alarm, AlarmRule, Role, Section, StageDeadline, StageUnit, User, WorkRequest, naive_utcnow, parse_stage_key
 
 SECTION_FA = {
     Section.initial: "درخواست اولیه",
@@ -49,13 +49,25 @@ def duration_text(minutes: float) -> str:
     return fa_digits(text)
 
 
-def _recipients_for(db: Session, rule: AlarmRule, stage: Section) -> list[User]:
-    """گیرنده‌های آلارم بر اساس دامنه قاعده — همه کاربران فعال یا کاربران مرتبط (بخش متوقف‌شده + منیجرها)"""
+def _stage_fa(db: Session, key: str) -> str:
+    """برچسب فارسی کلید مرحله — برچسب بخش ثابت یا نام واحد سفارشی"""
+    sec, uid = parse_stage_key(key)
+    if sec is not None:
+        return SECTION_FA.get(sec, key)
+    if uid is not None:
+        unit = db.get(StageUnit, uid)
+        return unit.name if unit is not None else "واحد سفارشی"
+    return key
+
+
+def _recipients_for(db: Session, rule: AlarmRule, stage_key: str) -> list[User]:
+    """گیرنده‌های آلارم بر اساس دامنه قاعده — همه کاربران فعال یا کاربران مرتبط
+    (بخش/واحد متوقف‌شده + منیجرها)"""
     base = db.query(User).filter(User.is_active.is_(True), User.is_deleted.is_(False))
     if rule.scope == "all":
         return base.all()
     users = base.filter(User.role == Role.manager).all()
-    users += base.filter(User.role == Role.user, User.sections.contains([stage.value])).all()
+    users += base.filter(User.role == Role.user, User.sections.contains([stage_key])).all()
     seen, out = set(), []
     for u in users:
         if u.id not in seen:
@@ -64,9 +76,9 @@ def _recipients_for(db: Session, rule: AlarmRule, stage: Section) -> list[User]:
     return out
 
 
-def _build_alarm_text(rule: AlarmRule, req: WorkRequest | None, stage: Section, elapsed: float) -> tuple[str, str]:
+def _build_alarm_text(db: Session, rule: AlarmRule, req: WorkRequest | None, stage_key: str, elapsed: float) -> tuple[str, str]:
     """عنوان و متن آلارم — متن خودکار مرتبط با توقف، یا قالب دلخواه منیجر با متغیرها"""
-    stage_fa = SECTION_FA.get(stage, stage.value)
+    stage_fa = _stage_fa(db, stage_key)
     threshold_fa = duration_text(rule.threshold_minutes)
     pause_fa = duration_text(elapsed)
     req_title = req.title if req else "درخواست حذف‌شده"
@@ -108,29 +120,30 @@ def evaluate_pause_alarms(db: Session) -> int:
         if not dl.paused_at:
             continue
         elapsed = (now - dl.paused_at).total_seconds() / 60
+        stage_key = dl.stage_key
+        if stage_key is None:
+            continue
         for rule in rules:
             if elapsed < rule.threshold_minutes:
                 continue
-            created += _fire_pause_alarm(db, rule, dl, elapsed)
+            created += _fire_pause_alarm(db, rule, dl, elapsed, stage_key)
     if created:
         db.commit()
     return created
 
 
-def _fire_pause_alarm(db: Session, rule: AlarmRule, dl: StageDeadline, elapsed: float) -> int:
+def _fire_pause_alarm(db: Session, rule: AlarmRule, dl: StageDeadline, elapsed: float, stage_key: str) -> int:
     """ساخت آلارم‌های فان‌اوت‌شده یک توقف برای گیرنده‌ها — ضدتکرار با dedupe_key"""
-    stage = dl.stage
-    if stage is None:
-        return 0
-    key = f"pause:{rule.id}:{dl.request_id}:{stage.value}:{dl.paused_at.isoformat(timespec='seconds') if dl.paused_at else 'na'}"
-    recipients = _recipients_for(db, rule, stage)
+    sec, uid = parse_stage_key(stage_key)
+    key = f"pause:{rule.id}:{dl.request_id}:{stage_key}:{dl.paused_at.isoformat(timespec='seconds') if dl.paused_at else 'na'}"
+    recipients = _recipients_for(db, rule, stage_key)
     if not recipients:
         return 0
     existing = {
-        uid
-        for (uid,) in db.query(Alarm.user_id).filter(Alarm.dedupe_key == key, Alarm.user_id.in_([u.id for u in recipients])).all()
+        uid_
+        for (uid_,) in db.query(Alarm.user_id).filter(Alarm.dedupe_key == key, Alarm.user_id.in_([u.id for u in recipients])).all()
     }
-    title, body = _build_alarm_text(rule, dl.request, stage, elapsed)
+    title, body = _build_alarm_text(db, rule, dl.request, stage_key, elapsed)
     n = 0
     for u in recipients:
         if u.id in existing:
@@ -140,7 +153,8 @@ def _fire_pause_alarm(db: Session, rule: AlarmRule, dl: StageDeadline, elapsed: 
                 user_id=u.id,
                 rule_id=rule.id,
                 request_id=dl.request_id,
-                stage=stage,
+                stage=sec,
+                stage_unit_id=uid,
                 title=title[:200],
                 message=body,
                 dedupe_key=key,

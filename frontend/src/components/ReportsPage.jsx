@@ -5,12 +5,12 @@ import {
   PRIORITY_COLORS,
   PRIORITY_LABELS,
   SCORE_BANDS,
-  SECTION_LABELS,
   STATUS_COLORS,
   STATUS_LABELS,
   fmtDate,
   scoreBandColor,
 } from '../labels'
+import { isUnitKey, stageLabel, useUnits } from '../units'
 
 /** شش وضعیت چرخه جاری — برای نمودار صف مراحل و میانگین توقف */
 const CYCLE = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final_approval']
@@ -48,6 +48,7 @@ function Bars({ rows, empty }) {
 }
 
 export default function ReportsPage({ user, onOpen }) {
+  const units = useUnits()
   const [rep, setRep] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -86,10 +87,10 @@ export default function ReportsPage({ user, onOpen }) {
     value: v,
     color: STATUS_COLORS[k],
   }))
-  const dwellRows = CYCLE.map((k) => ({
-    label: STATUS_LABELS[k],
+  const dwellRows = [...CYCLE, ...Object.keys(rep.stage_dwell || {}).filter((k) => isUnitKey(k))].map((k) => ({
+    label: stageLabel(units, k),
     value: rep.stage_dwell[k] || 0,
-    color: STATUS_COLORS[k],
+    color: STATUS_COLORS[k] || '#0d9488',
     text: fmtDwell(rep.stage_dwell[k]),
   }))
   const throughputRows = Object.entries(rep.throughput).map(([k, v]) => ({
@@ -101,7 +102,7 @@ export default function ReportsPage({ user, onOpen }) {
   // تحلیل امتیاز کیفیت — فقط برای منیجر داده می‌شود
   const stageRows = scoreRep
     ? Object.entries(scoreRep.by_stage).map(([k, v]) => ({
-        label: SECTION_LABELS[k] || k,
+        label: v.label || stageLabel(units, k),
         value: v.avg ?? 0,
         color: '#4f46e5',
         text: v.count ? `${v.avg.toLocaleString('fa-IR')} — ${v.count.toLocaleString('fa-IR')} امتیاز` : '—',
@@ -133,9 +134,10 @@ export default function ReportsPage({ user, onOpen }) {
 
   // مراحل قابل خروجی گرفتن: منیجر همه؛ کاربر دیگر مراحل بخش‌های مجاز خود + ساخته‌هایش
   const SECTION_STATUS = { initial: 'initial', sales: 'sales', warehouse: 'warehouse', technical: 'technical', finance: 'finance', final: 'final_approval' }
+  const myUnitKeys = isManager ? units.map((u) => u.key) : (user.sections || []).filter((s) => isUnitKey(s))
   const exportStages = isManager
-    ? CYCLE.concat(['completed', 'rejected'])
-    : [...new Set(['initial', 'completed', 'rejected', ...(user.sections || []).map((s) => SECTION_STATUS[s] || s)])]
+    ? CYCLE.concat(['completed', 'rejected'], myUnitKeys)
+    : [...new Set(['initial', 'completed', 'rejected', ...(user.sections || []).map((s) => SECTION_STATUS[s] || s), ...myUnitKeys])]
 
   return (
     <div className="reports">
@@ -304,13 +306,13 @@ export default function ReportsPage({ user, onOpen }) {
                 {bestStage && (
                   <div className="trendchip green">
                     <span className="num">{bestStage[1].avg.toLocaleString('fa-IR')}</span>
-                    <span className="muted">بهترین مرحله: {SECTION_LABELS[bestStage[0]]}</span>
+                    <span className="muted">بهترین مرحله: {bestStage[1]?.label || stageLabel(units, bestStage[0])}</span>
                   </div>
                 )}
                 {worstStage && (
                   <div className="trendchip red">
                     <span className="num">{worstStage[1].avg.toLocaleString('fa-IR')}</span>
-                    <span className="muted">نیازمند بهبود: {SECTION_LABELS[worstStage[0]]}</span>
+                    <span className="muted">نیازمند بهبود: {worstStage[1]?.label || stageLabel(units, worstStage[0])}</span>
                   </div>
                 )}
               </div>
@@ -365,7 +367,7 @@ export default function ReportsPage({ user, onOpen }) {
                       <tr key={`${x.request_id}-${x.stage}`} onClick={() => onOpen(x.request_id)}>
                         <td>{x.request_id.toLocaleString('fa-IR')}</td>
                         <td className="strong">{x.title}</td>
-                        <td>{SECTION_LABELS[x.stage] || x.stage}</td>
+                        <td>{x.stage_label || stageLabel(units, x.stage)}</td>
                         <td>
                           <span className="scorechip" style={{ background: scoreBandColor(x.score) }}>
                             {x.score.toLocaleString('fa-IR')}

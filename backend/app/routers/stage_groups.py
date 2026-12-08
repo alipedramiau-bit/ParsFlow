@@ -2,21 +2,19 @@
 
 گروه تعیین می‌کند درخواست‌هایِ آن گروه از کدام مراحل (و با چه ترتیبی) عبور کنند؛
 درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند و جزو گروه نیستند.
+مراحل هر گروه با کلید رشته‌ای ذخیره می‌شوند: مقدار بخش ثابت («sales»، «انبار» و…) یا
+«unit:{id}» برای واحد سفارشی تعریف‌شده در /api/stage-units.
 «گروه اصلی» گروه پیش‌فرض سیستم است — مراحلش توسط ادمین قابل افزودن/کم‌کردن است
-ولی حذف کل گروه ممکن نیست و نام آن ثابت می‌ماند.
-"""
+ولی حذف کل گروه ممکن نیست و نام آن ثابت می‌ماند."""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import Role, Section, StageGroup, StageGroupItem, User, WorkRequest, utcnow
+from ..models import MIDDLE_SECTION_KEYS, Role, Section, StageGroup, StageGroupItem, StageUnit, User, WorkRequest, parse_stage_key
 from ..schemas import StageGroupIn, StageGroupOut
 
 router = APIRouter(prefix="/api/stage-groups", tags=["stage-groups"])
-
-# بخش‌های میانی مجاز در گروه‌ها — درخواست اولیه و تائید نهایی خودکار ابتدا و انتها هستند
-MIDDLE_SECTIONS = [Section.sales, Section.warehouse, Section.technical, Section.finance]
 
 
 def _require_manager(user: User) -> None:
@@ -29,25 +27,34 @@ def _out(group: StageGroup) -> StageGroupOut:
         id=group.id,
         name=group.name,
         is_default=group.is_default,
-        sections=[it.section.value for it in group.items],
+        sections=[it.stage_key for it in group.items],
         created_at=group.created_at,
     )
 
 
-def _validate_sections(sections) -> list[Section]:
-    """اعتبارسنجی بخش‌های گروه — فقط بخش‌های میانی، بدون تکرار، حداقل یک مرحله"""
-    if not sections:
+def _validate_keys(db: Session, keys) -> list[str]:
+    """اعتبارسنجی مراحل گروه — کلید بخش ثابت میانی یا واحد سفارشی موجود، بدون تکرار، حداقل یک مرحله؛
+    خروجی: کلیدهای پاک‌سازی‌شده به‌ترتیب"""
+    if not keys:
         raise HTTPException(status_code=400, detail="حداقل یک مرحله برای گروه مراحل لازم است")
-    seen: list[Section] = []
-    for s in sections:
-        if s not in MIDDLE_SECTIONS:
-            raise HTTPException(
-                status_code=400,
-                detail="درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند و به گروه اضافه نمی‌شوند — فقط فروش، انبار، فنی و مالی قابل انتخاب هستند",
-            )
-        if s in seen:
+    seen: list[str] = []
+    for raw in keys:
+        key = (raw or "").strip()
+        sec, uid = parse_stage_key(key)
+        if sec is not None:
+            if key not in MIDDLE_SECTION_KEYS:
+                raise HTTPException(
+                    status_code=400,
+                    detail="درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند و به گروه اضافه نمی‌شوند — فقط فروش، انبار، فنی، مالی و واحدهای سفارشی قابل انتخاب هستند",
+                )
+        elif uid is not None:
+            if db.get(StageUnit, uid) is None:
+                raise HTTPException(status_code=400, detail=f"واحد سفارشی «{key}» یافت نشد — شاید حذف شده باشد")
+        else:
+            raise HTTPException(status_code=400, detail=f"کلید مرحله «{key}» معتبر نیست — بخش ثابت یا واحد سفارشی انتخاب کنید")
+        if key in seen:
             raise HTTPException(status_code=400, detail="هر مرحله فقط یک بار در گروه می‌آید — ترتیب را با جابه‌جایی اصلاح کنید")
-        seen.append(s)
+        seen.append(key)
     return seen
 
 
@@ -68,17 +75,17 @@ def list_groups(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 @router.post("", response_model=StageGroupOut, status_code=201)
 def create_group(body: StageGroupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """تعریف گروه مراحل جدید توسط ادمین — نام یکتا + ترتیب بخش‌های میانی"""
+    """تعریف گروه مراحل جدید توسط ادمین — نام یکتا + ترتیب مراحل جریان (بخش ثابت یا واحد سفارشی)"""
     _require_manager(user)
     name = body.name.strip()
     if db.query(StageGroup).filter(StageGroup.name == name).first():
         raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
-    sections = _validate_sections(body.sections)
+    keys = _validate_keys(db, body.sections)
     grp = StageGroup(name=name, is_default=False, created_by=user.id)
     db.add(grp)
     db.flush()
-    for pos, sec in enumerate(sections):
-        db.add(StageGroupItem(group_id=grp.id, section=sec, position=pos))
+    for pos, key in enumerate(keys):
+        db.add(StageGroupItem(group_id=grp.id, stage_key=key, position=pos))
     db.commit()
     db.refresh(grp)
     return _out(grp)
@@ -99,10 +106,10 @@ def update_group(group_id: int, body: StageGroupIn, user: User = Depends(get_cur
         duplicate = db.query(StageGroup).filter(StageGroup.name == name, StageGroup.id != grp.id).first()
         if duplicate:
             raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
-    sections = _validate_sections(body.sections)
+    keys = _validate_keys(db, body.sections)
     db.query(StageGroupItem).filter(StageGroupItem.group_id == grp.id).delete()
-    for pos, sec in enumerate(sections):
-        db.add(StageGroupItem(group_id=grp.id, section=sec, position=pos))
+    for pos, key in enumerate(keys):
+        db.add(StageGroupItem(group_id=grp.id, stage_key=key, position=pos))
     db.commit()
     db.refresh(grp)
     return _out(grp)

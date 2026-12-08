@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { PRIORITY_LABELS, SECTION_LABELS, fmtSize } from '../labels'
+import { PRIORITY_LABELS, fmtSize } from '../labels'
+import { stageShort, useUnits } from '../units'
 
 const DEFAULT_SECS = ['sales', 'warehouse', 'technical', 'finance']
 
 /** پیش‌نمایش کوچک نوار مراحل یک گروه — درخواست اولیه و تائید نهایی همیشه ابتدا و انتها */
-function FlowPreview({ sections, groupName }) {
+function FlowPreview({ sections, groupName, units }) {
   return (
     <div className="flowpreview" aria-label={`مراحل گروه ${groupName}`}>
       <span className="fprev">درخواست اولیه</span>
       {(sections || DEFAULT_SECS).map((s) => (
         <span key={s} className="fprev">
-          <span className="fparrow">←</span> {SECTION_LABELS[s]?.replace(/^[۰-۹]+\. /, '') || s}
+          <span className="fparrow">←</span> {stageShort(units, s)}
         </span>
       ))}
       <span className="fprev">
@@ -22,6 +23,7 @@ function FlowPreview({ sections, groupName }) {
 }
 
 export default function RequestForm({ user, onBack, onCreated }) {
+  const units = useUnits()
   const [title, setTitle] = useState('')
   const [orgName, setOrgName] = useState('')
   const [description, setDescription] = useState('')
@@ -126,7 +128,7 @@ export default function RequestForm({ user, onBack, onCreated }) {
         </select>
         {selected && (
           <div className="flowpreviewwrap">
-            <FlowPreview sections={selected.sections} groupName={selected.name} />
+            <FlowPreview sections={selected.sections} groupName={selected.name} units={units} />
           </div>
         )}
         {groups !== null && groups.length === 0 && <div className="muted small">هنوز گروه مراحلی تعریف نشده — جریان پیش‌فرض «گروه اصلی» استفاده می‌شود.</div>}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, fetchToDisk } from '../api'
-import { SECTION_SHORT, fmtDate } from '../labels'
+import { fmtDate } from '../labels'
+import { stageShort, useUnits } from '../units'
 
 const EMPTY_MSG = { recipient_id: '', subject: '', body: '' }
 const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)).toLocaleString('fa-IR')} کیلوبایت` : `${(n / 1024 / 1024).toLocaleString('fa-IR', { maximumFractionDigits: 1 })} مگابایت`)
 
 /** یک ردیف خلاصه پیام در صندوق دریافت/ارسال — پیام دریافتی دکمه «پاسخ» دارد */
-function MessageRow({ m, outgoing, onOpen, onReply }) {
+function MessageRow({ m, outgoing, onOpen, onReply, units }) {
   const other = outgoing ? m.recipient : m.sender
   return (
     <div
@@ -22,7 +23,7 @@ function MessageRow({ m, outgoing, onOpen, onReply }) {
         {other && other.role === 'manager' && <span className="sbadge all">منیجر</span>}
         {other && (other.sections || []).map((s) => (
           <span key={s} className="sbadge">
-            {SECTION_SHORT[s] || s}
+            {stageShort(units, s)}
           </span>
         ))}
         <span className="grow" />
@@ -112,7 +113,7 @@ function Compose({ me, contacts, form, setForm, files, setFiles, busy, onSubmit,
             <option value="">— انتخاب کاربر —</option>
             {others.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.full_name} {c.role === 'manager' ? '(منیجر)' : c.sections.length ? `(${c.sections.map((s) => SECTION_SHORT[s] || s).join('، ')})` : ''}
+                {c.full_name} {c.role === 'manager' ? '(منیجر)' : c.sections.length ? `(${c.sections.map((s) => stageShort(units, s)).join('، ')})` : ''}
               </option>
             ))}
           </select>
@@ -156,6 +157,7 @@ function Compose({ me, contacts, form, setForm, files, setFiles, busy, onSubmit,
 }
 
 export default function MessagesPage({ user, onRead }) {
+  const units = useUnits()
   const [tab, setTab] = useState('inbox')
   const [inbox, setInbox] = useState(null)
   const [sent, setSent] = useState(null)
@@ -297,6 +299,7 @@ export default function MessagesPage({ user, onRead }) {
                   key={m.id}
                   m={m}
                   outgoing={tab === 'sent'}
+                  units={units}
                   onOpen={(x) => openMessage(x, tab === 'inbox' && !m.is_read)}
                   onReply={replyTo}
                 />

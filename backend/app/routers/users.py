@@ -6,12 +6,47 @@ from sqlalchemy.orm import Session
 
 from ..auth import hash_password, require_sections
 from ..database import get_db
-from ..models import Attachment, Message, MessageAttachment, Role, StageLog, StageScore, User, WorkRequest
+from ..models import (
+    Attachment,
+    Message,
+    MessageAttachment,
+    MIDDLE_SECTION_KEYS,
+    Role,
+    Section,
+    StageLog,
+    StageScore,
+    StageUnit,
+    User,
+    WorkRequest,
+    parse_stage_key,
+)
 from ..schemas import UserCreate, UserOut, UserUpdate
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 VALID_ROLES = ("user", "manager")
+
+# کلیدهای دسترسی مجاز — شش بخش ثابت چرخه کار + کلید واحدهای سفارشی تعریف‌شده
+ALLOWED_SECTION_KEYS = {Section.initial.value, *MIDDLE_SECTION_KEYS, Section.final.value}
+
+
+def _validate_section_keys(db: Session, keys) -> list[str]:
+    """اعتبارسنجی کلیدهای دسترسی کاربر — بخش ثابت معتبر یا واحد سفارشی موجود، بدون تکرار"""
+    out: list[str] = []
+    for raw in keys or []:
+        key = (raw or "").strip()
+        sec, uid = parse_stage_key(key)
+        if sec is not None:
+            if key not in ALLOWED_SECTION_KEYS:
+                raise HTTPException(status_code=400, detail=f"کلید دسترسی «{key}» معتبر نیست")
+        elif uid is not None:
+            if db.get(StageUnit, uid) is None:
+                raise HTTPException(status_code=400, detail=f"واحد سفارشی «{key}» یافت نشد — شاید حذف شده باشد")
+        else:
+            raise HTTPException(status_code=400, detail=f"کلید دسترسی «{key}» معتبر نیست")
+        if key not in out:
+            out.append(key)
+    return out
 
 
 def _get_user(db: Session, uid: int) -> User:
@@ -76,7 +111,7 @@ def create_user(body: UserCreate, user: User = Depends(require_sections()), db: 
         full_name=body.full_name.strip(),
         role=Role.manager if is_manager else Role.user,
         is_active=True,
-        sections=[] if is_manager else [s.value for s in body.sections],  # مدیر به همه بخش‌ها دسترسی دارد
+        sections=[] if is_manager else _validate_section_keys(db, body.sections),  # مدیر به همه بخش‌ها دسترسی دارد
         phone=body.phone or None,
         email=body.email or None,
     )
@@ -123,7 +158,7 @@ def update_user(
     if body.password is not None:
         target.password_hash = hash_password(body.password)
     if body.sections is not None:
-        target.sections = [s.value for s in body.sections]
+        target.sections = _validate_section_keys(db, body.sections)
     if body.is_active is not None:
         target.is_active = body.is_active
     db.commit()

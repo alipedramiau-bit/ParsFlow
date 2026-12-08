@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, getToken, clearToken } from './api'
-import { ROLE_LABELS, SECTION_SHORT } from './labels'
+import { ROLE_LABELS } from './labels'
+import { stageShort, useUnits } from './units'
 import { AlarmBell, AlarmEntryModal } from './components/AlarmBox'
 import LoginPage from './components/LoginPage'
 import Dashboard from './components/Dashboard'
@@ -17,6 +18,7 @@ const SESSION_MINUTES = 15
 const SESSION_MS = SESSION_MINUTES * 60 * 1000
 
 export default function App() {
+  const units = useUnits()
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(true)
   const [view, setView] = useState({ name: 'dashboard' })
@@ -151,7 +153,7 @@ export default function App() {
     isManager
       ? 'دسترسی به همه بخش‌ها'
       : (user.sections || []).length > 0
-        ? 'بخش‌ها: ' + (user.sections || []).map((s) => SECTION_SHORT[s] || s).join('، ')
+        ? 'بخش‌ها: ' + (user.sections || []).map((s) => stageShort(units, s)).join('، ')
         : 'بدون دسترسی به بخش‌ها'
 
   let page

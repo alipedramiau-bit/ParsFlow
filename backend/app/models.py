@@ -44,6 +44,36 @@ class Section(str, enum.Enum):
     final = "final"          # ۶. تائید نهایی
 
 
+# کلیدهای بخش‌های میانی مجاز در گروه‌های مراحل — درخواست اولیه و تائید نهایی خودکار ابتدا و انتهای جریان‌اند
+MIDDLE_SECTION_KEYS = (Section.sales.value, Section.warehouse.value, Section.technical.value, Section.finance.value)
+
+
+# پیشوند کلید واحدهای سفارشی مراحل — کلید هر واحد «unit:{id}» است و در همه‌جا
+# (گروه‌ها، دسترسی کاربران، مهلت زمانی، نظر، امتیاز، آلارم و مقصد گذارها) همان کلید ملاک است
+UNIT_KEY_PREFIX = "unit:"
+
+
+def unit_key(unit_id: int | None) -> str | None:
+    """کلید رشته‌ای یک واحد سفارشی از شناسه آن — None ورودی، None خروجی"""
+    return f"{UNIT_KEY_PREFIX}{unit_id}" if unit_id is not None else None
+
+
+def parse_stage_key(key: str) -> tuple[Section | None, int | None]:
+    """تجزیه کلید مرحله به (بخش ثابت، شناسه واحد سفارشی) — دقیقا یکی از دو مقدار مقدار می‌گیرد؛
+    کلید ناشناخته (None, None) برمی‌گرداند"""
+    if not isinstance(key, str):
+        return None, None
+    if key.startswith(UNIT_KEY_PREFIX):
+        rest = key[len(UNIT_KEY_PREFIX):]
+        if rest.isdigit():
+            return None, int(rest)
+        return None, None
+    try:
+        return Section(key), None
+    except ValueError:
+        return None, None
+
+
 class Status(str, enum.Enum):
     initial = "initial"                  # ۱. درخواست اولیه — در دست کارشناس ثبت
     sales = "sales"                      # ۲. در دپارتمان فروش
@@ -51,6 +81,7 @@ class Status(str, enum.Enum):
     technical = "technical"              # ۴. در دپارتمان فنی
     finance = "finance"                  # ۵. در دپارتمان مالی
     final_approval = "final_approval"    # ۶. در انتظار تائید نهایی
+    custom_stage = "custom_stage"        # ۷. در یک واحد سفارشی (واحدِ تعریف‌شده توسط ادمین — کارگاه، خرید و…) — واحد دقیق در stage_unit_id
     completed = "completed"              # تائید نهایی شد — چرخه کامل شد
     rejected = "rejected"                # رد شده (در یکی از بخش‌ها)
 
@@ -79,6 +110,10 @@ class User(Base):
     def has_section(self, *sections: Section) -> bool:
         """آیا کاربر به حداقل یکی از بخش‌های داده‌شده دسترسی دارد؟"""
         return any(s.value in (self.sections or []) for s in sections)
+
+    def has_stage(self, key: str) -> bool:
+        """آیا کاربر به این کلید مرحله (بخش ثابت یا واحد سفارشی «unit:{id}») دسترسی دارد؟"""
+        return key in (self.sections or [])
 
 
 class WorkRequest(Base):
@@ -117,11 +152,14 @@ class WorkRequest(Base):
 
     # گروه مراحل این درخواست — None یعنی گروه اصلی پیش‌فرض (فروش → انبار → فنی → مالی)
     stage_group_id: Mapped[int | None] = mapped_column(ForeignKey("stage_groups.id"), nullable=True)
+    # واحد سفارشی جاری — وقتی درخواست در مرحله یکی از واحدهای سفارشی است (status == custom_stage) پر می‌شود
+    stage_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)
 
     creator: Mapped["User"] = relationship(foreign_keys=[created_by])
     stage_state_by: Mapped["User"] = relationship(foreign_keys=[stage_state_by_id])
     deleted_by: Mapped["User"] = relationship(foreign_keys=[deleted_by_id])
     stage_group: Mapped["StageGroup | None"] = relationship()
+    stage_unit: Mapped["StageUnit | None"] = relationship()
     deadlines: Mapped[list["StageDeadline"]] = relationship(
         back_populates="request", cascade="all, delete-orphan"
     )
@@ -134,6 +172,9 @@ class WorkRequest(Base):
     opinions: Mapped[list["StageOpinion"]] = relationship(
         back_populates="request", cascade="all, delete-orphan", order_by="StageOpinion.id"
     )
+    stage_notes: Mapped[list["StageNote"]] = relationship(
+        back_populates="request", cascade="all, delete-orphan", order_by="StageNote.id"
+    )
 
     @property
     def stage_opinions(self) -> list["StageOpinion"]:
@@ -144,28 +185,32 @@ class WorkRequest(Base):
     def current_deadline(self) -> "StageDeadline | None":
         """مهلت زمانی مرحله جاری درخواست — برای نمایش تایمر معکوس در فهرست‌ها و باکس بخش‌ها؛
         برای درخواست‌های تکمیل‌شده/ردشده None است"""
-        stage_of_status = {
-            Status.initial: Section.initial,
-            Status.sales: Section.sales,
-            Status.warehouse: Section.warehouse,
-            Status.technical: Section.technical,
-            Status.finance: Section.finance,
-            Status.final_approval: Section.final,
-        }.get(self.status)
-        if stage_of_status is None:
+        key = self.current_stage_key
+        if key is None:
             return None
-        return next((d for d in self.deadlines if d.stage == stage_of_status), None)
+        return next((d for d in self.deadlines if d.stage_key == key), None)
 
     # ترتیب بخش‌های میانی جریانِ گروه اصلی — همان چرخه کار نسخه‌های قبل از گروه‌ها
-    DEFAULT_FLOW = (Section.sales, Section.warehouse, Section.technical, Section.finance)
+    DEFAULT_FLOW_KEYS = ("sales", "warehouse", "technical", "finance")
 
     @property
-    def group_sections(self) -> list[Section]:
-        """بخش‌های میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی؛
+    def current_stage_key(self) -> str | None:
+        """کلید مرحله جاری درخواست به زبان کلیدهای جریان — «initial»، کلید بخش ثابت
+        («sales» و…)، «final» برای تائید نهایی یا «unit:{id}» برای واحد سفارشی؛
+        برای درخواست‌های تکمیل‌شده یا ردشده None"""
+        if self.status == Status.custom_stage:
+            return unit_key(self.stage_unit_id)
+        sec = self._STATUS_SECTION.get(self.status)
+        return sec.value if sec is not None else None
+
+    @property
+    def group_keys(self) -> list[str]:
+        """کلیدهای میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی؛ کلید هر مرحله
+        مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای واحد سفارشی است؛
         درخواست‌های قدیمی (بدون گروه) روی ترتیب گروه اصلی می‌روند"""
         if self.stage_group is not None and self.stage_group.items:
-            return [it.section for it in self.stage_group.items]
-        return list(self.DEFAULT_FLOW)
+            return [it.stage_key for it in self.stage_group.items]
+        return list(self.DEFAULT_FLOW_KEYS)
 
     @property
     def stage_group_name(self) -> str:
@@ -175,10 +220,11 @@ class WorkRequest(Base):
     @property
     def stage_group_sections(self) -> list[str]:
         """کلید بخش‌های میانی جریان این درخواست به‌ترتیب — خروجی API برای نوار مراحل و دراپ‌داون مقصد"""
-        return [s.value for s in self.group_sections]
+        return self.group_keys
 
-    # اقدام‌هایی که جابه‌جایی بین مراحل‌اند — مبنای محاسبه زمان اجرا (لاگ‌های تایمر/وضعیت مرحله جابه‌جایی نیستند)
-    _TRANSITION_ACTIONS = ("create", "submit", "sales", "warehouse", "technical", "finance", "final", "reject")
+    # اقدام‌هایی که جابه‌جایی بین مراحل‌اند — مبنای محاسبه زمان اجرا (لاگ‌های تایمر/وضعیت مرحله جابه‌جایی نیستند)؛
+    # «unit» اقدام گذار در واحدهای سفارشی است
+    _TRANSITION_ACTIONS = ("create", "submit", "sales", "warehouse", "technical", "finance", "final", "reject", "unit")
     _STATUS_SECTION = {
         Status.initial: Section.initial,
         Status.sales: Section.sales,
@@ -187,32 +233,33 @@ class WorkRequest(Base):
         Status.finance: Section.finance,
         Status.final_approval: Section.final,
     }
-    _SECTION_STATUS = {sec: st for st, sec in _STATUS_SECTION.items()}
 
     @property
     def stage_durations(self) -> dict[str, float]:
         """زمان اجرا و تکمیل هر مرحله بر حسب دقیقه — جمع بازه‌های ورود→خروج از تاریخچه جابه‌جایی‌ها
         منهای مدت توقف‌های تایمر همان مرحله (زمان واقعی کار)؛ مرحله جاری از ورود تا اکنون در حال شمارش است.
-        کلید = کلید وضعیت (initial/sales/…/final_approval) — در نوار مراحل زیر همان مرحله نمایش داده می‌شود."""
-        entry: dict[Section, datetime] = {}
-        spent: dict[Section, float] = {}
+        کلید = مقدار وضعیت برای بخش‌های ثابت (initial/sales/…/final_approval) و «unit:{id}» برای واحدهای
+        سفارشی — در نوار مراحل زیر همان مرحله نمایش داده می‌شود."""
+        entry: dict[str, datetime] = {}
+        spent: dict[str, float] = {}
         for lg in self.logs:  # به‌ترتیب شناسه = ترتیب زمانی ثبت
             if lg.action not in self._TRANSITION_ACTIONS:
                 continue
-            from_sec = self._STATUS_SECTION.get(lg.from_status) if lg.from_status else None
-            if from_sec is not None and from_sec in entry:
-                elapsed = (lg.created_at - entry.pop(from_sec)).total_seconds() / 60
-                spent[from_sec] = spent.get(from_sec, 0.0) + max(elapsed, 0.0)
-            to_sec = self._STATUS_SECTION.get(lg.to_status) if lg.to_status else None
-            if to_sec is not None and to_sec not in entry:
-                entry[to_sec] = lg.created_at
+            from_key = lg.from_stage_key
+            if from_key is not None and from_key in entry:
+                elapsed = (lg.created_at - entry.pop(from_key)).total_seconds() / 60
+                spent[from_key] = spent.get(from_key, 0.0) + max(elapsed, 0.0)
+            to_key = lg.to_stage_key
+            if to_key is not None and to_key not in entry:
+                entry[to_key] = lg.created_at
         now = naive_utcnow()
-        for sec, started_at in entry.items():  # مراحل بدون خروج — جاری یا نقطه اتصال جریان
-            spent[sec] = spent.get(sec, 0.0) + max((now - started_at).total_seconds() / 60, 0.0)
+        for key, started_at in entry.items():  # مراحل بدون خروج — جاری یا نقطه اتصال جریان
+            spent[key] = spent.get(key, 0.0) + max((now - started_at).total_seconds() / 60, 0.0)
         for dl in self.deadlines:  # زمان واقعی کار = زمان سپری‌شده منهای توقف‌های تایمر همان مرحله
-            if dl.stage in spent and dl.paused_minutes:
-                spent[dl.stage] = max(spent[dl.stage] - (dl.paused_minutes or 0.0), 0.0)
-        return {self._SECTION_STATUS[sec].value: round(m, 1) for sec, m in spent.items() if sec in self._SECTION_STATUS}
+            key = dl.stage_key
+            if key in spent and dl.paused_minutes:
+                spent[key] = max(spent[key] - (dl.paused_minutes or 0.0), 0.0)
+        return {k: round(m, 1) for k, m in spent.items()}
 
 
 class Attachment(Base):
@@ -239,6 +286,9 @@ class StageLog(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
     from_status: Mapped[Status | None] = mapped_column(SAEnum(Status), nullable=True)
     to_status: Mapped[Status] = mapped_column(SAEnum(Status))
+    # واحد سفارشی مبدأ/مقصد — وقتی مبدأ یا مقصد گذار یک واحد سفارشی است (status == custom_stage) پر می‌شود
+    from_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)
+    to_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)
     action: Mapped[str] = mapped_column(String(30))
     note: Mapped[str] = mapped_column(Text, default="")
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -246,6 +296,23 @@ class StageLog(Base):
 
     request: Mapped["WorkRequest"] = relationship(back_populates="logs")
     actor: Mapped["User"] = relationship(foreign_keys=[actor_id])
+
+    @property
+    def to_stage_key(self) -> str | None:
+        """کلید مرحله مقصد لاگ برای محاسبه زمان اجرا — مقدار وضعیت برای بخش‌های ثابت
+        (initial/sales/…/final_approval) و «unit:{id}» برای واحد سفارشی"""
+        if self.to_status == Status.custom_stage:
+            return unit_key(self.to_unit_id)
+        return self.to_status.value if self.to_status in WorkRequest._STATUS_SECTION else None
+
+    @property
+    def from_stage_key(self) -> str | None:
+        """کلید مرحله مبدأ لاگ — همان قاعده کلید مقصد"""
+        if self.from_status is None:
+            return None
+        if self.from_status == Status.custom_stage:
+            return unit_key(self.from_unit_id)
+        return self.from_status.value if self.from_status in WorkRequest._STATUS_SECTION else None
 
 
 class StageOpinion(Base):
@@ -260,7 +327,8 @@ class StageOpinion(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
-    stage: Mapped[Section] = mapped_column(SAEnum(Section))  # مرحله ارجاع‌شده‌ای که نظر درباره آن است
+    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله ارجاع‌شده ثابت — برای واحد سفارشی None است
+    stage_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)  # واحد سفارشیِ نظر
     body: Mapped[str] = mapped_column(Text)                  # متن نظر کاربر
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -268,6 +336,13 @@ class StageOpinion(Base):
 
     request: Mapped["WorkRequest"] = relationship(back_populates="opinions")
     author: Mapped["User"] = relationship(foreign_keys=[author_id])
+
+    @property
+    def stage_key(self) -> str | None:
+        """کلید مرحله این نظر — بخش ثابت یا «unit:{id}»"""
+        if self.stage is not None:
+            return self.stage.value
+        return unit_key(self.stage_unit_id)
 
 
 class Message(Base):
@@ -315,7 +390,8 @@ class StageScore(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
-    stage: Mapped[Section] = mapped_column(SAEnum(Section))
+    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله ثابت — برای واحد سفارشی None است
+    stage_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)  # واحد سفارشیِ امتیاز
     score: Mapped[int]  # ۰ تا ۱۰۰
     note: Mapped[str] = mapped_column(Text, default="")  # توضیح اختیاری منیجر
     rated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -324,6 +400,13 @@ class StageScore(Base):
 
     request: Mapped["WorkRequest"] = relationship()
     rater: Mapped["User"] = relationship()
+
+    @property
+    def stage_key(self) -> str | None:
+        """کلید مرحله این امتیاز — بخش ثابت یا «unit:{id}»"""
+        if self.stage is not None:
+            return self.stage.value
+        return unit_key(self.stage_unit_id)
 
 
 class StageDeadline(Base):
@@ -339,7 +422,8 @@ class StageDeadline(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
-    stage: Mapped[Section] = mapped_column(SAEnum(Section))
+    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله ثابت — برای واحد سفارشی None است
+    stage_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)  # واحد سفارشیِ مهلت زمانی
     duration_minutes: Mapped[int]          # مدت تعیین‌شده بر حسب دقیقه (روز×۱۴۴۰ + ساعت×۶۰)
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # لحظه هدف — با هر توقف جلو می‌رود
     is_started: Mapped[bool] = mapped_column(default=False)  # تایمر مراحل آینده تا ورود درخواست به آن مرحله شروع نمی‌شود
@@ -353,6 +437,13 @@ class StageDeadline(Base):
 
     request: Mapped["WorkRequest"] = relationship(back_populates="deadlines")
     setter: Mapped["User"] = relationship(foreign_keys=[set_by])
+
+    @property
+    def stage_key(self) -> str | None:
+        """کلید مرحله این مهلت زمانی — بخش ثابت یا «unit:{id}»"""
+        if self.stage is not None:
+            return self.stage.value
+        return unit_key(self.stage_unit_id)
 
     @property
     def remaining_seconds(self) -> int | None:
@@ -395,22 +486,68 @@ class StageGroup(Base):
 
     @property
     def sections(self) -> list[str]:
-        """کلید بخش‌های گروه به‌ترتیب — خروجی API"""
-        return [it.section.value for it in self.items]
+        """کلید مراحل گروه به‌ترتیب — خروجی API؛ مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی"""
+        return [it.stage_key for it in self.items]
 
 
 class StageGroupItem(Base):
-    """یک مرحله از یک گروه مراحل — position ترتیب آن در جریان (از صفر)"""
+    """یک مرحله از یک گروه مراحل — position ترتیب آن در جریان (از صفر)؛ stage_key کلید مرحله است:
+    مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای واحد سفارشی تعریف‌شده توسط ادمین"""
 
     __tablename__ = "stage_group_items"
-    __table_args__ = (UniqueConstraint("group_id", "section", name="uq_group_section"),)
+    __table_args__ = (UniqueConstraint("group_id", "stage_key", name="uq_group_stage_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("stage_groups.id"))
-    section: Mapped[Section] = mapped_column(SAEnum(Section))
+    stage_key: Mapped[str] = mapped_column(String(40))
     position: Mapped[int]
 
     group: Mapped["StageGroup"] = relationship(back_populates="items")
+
+
+class StageUnit(Base):
+    """واحد سفارشی مراحل — ادمین واحدهای سازمانی دلخواه (کارگاه، خرید، کنترل کیفیت و…) را
+    علاوه بر بخش‌های ثابت سیستم تعریف می‌کند و در جریان هر گروه مراحل می‌گنجاند.
+
+    کلید هر واحد «unit:{id}» است و در همه‌جا (دسترسی کاربران، مهلت زمانی، نظر، امتیاز، آلارم و
+    مقصد گذارها) با همین کلید شناخته می‌شود. حذف واحد فقط وقتی ممکن است که در هیچ گروه مراحلی
+    استفاده نشده باشد تا درخواست‌های در جریان بی‌مرحله نمانند؛ نام واحد قابل ویرایش است و
+    درخواست‌هایی که در آن هستند یا از آن گذشته‌اند با نام جدید دیده می‌شوند."""
+
+    __tablename__ = "stage_units"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    creator: Mapped["User | None"] = relationship(foreign_keys=[created_by])
+
+    @property
+    def key(self) -> str:
+        """کلید رشته‌ای این واحد در کل سامانه"""
+        return unit_key(self.id)
+
+
+class StageNote(Base):
+    """گزارش/یادداشت اقدام یک واحد سفارشی روی درخواست — معادل ستون‌های sales_note و… برای
+    بخش‌های ثابت؛ برای هر (درخواست، کلید واحد) یک رکورد که با اقدام دوباره به‌روزرسانی می‌شود.
+    درخواست‌های قدیمی و بخش‌های ثابت همچنان یادداشت‌شان در ستون‌های خود WorkRequest است."""
+
+    __tablename__ = "stage_notes"
+    __table_args__ = (UniqueConstraint("request_id", "stage_unit_id", name="uq_note_request_unit"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"))
+    stage_unit_id: Mapped[int] = mapped_column(ForeignKey("stage_units.id"))
+    body: Mapped[str] = mapped_column(Text, default="")
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    request: Mapped["WorkRequest"] = relationship(back_populates="stage_notes")
+    unit: Mapped["StageUnit"] = relationship()
+    author: Mapped["User"] = relationship(foreign_keys=[author_id])
 
 
 class AlarmRule(Base):
@@ -455,7 +592,8 @@ class Alarm(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # گیرنده آلارم
     rule_id: Mapped[int | None] = mapped_column(ForeignKey("alarm_rules.id"), nullable=True)  # قاعده مولد
     request_id: Mapped[int | None] = mapped_column(ForeignKey("work_requests.id"), nullable=True)  # درخواست مرتبط
-    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله مرتبط
+    stage: Mapped[Section | None] = mapped_column(SAEnum(Section), nullable=True)  # مرحله ثابت مرتبط — برای واحد سفارشی None است
+    stage_unit_id: Mapped[int | None] = mapped_column(ForeignKey("stage_units.id"), nullable=True)  # واحد سفارشی مرتبط
     title: Mapped[str] = mapped_column(String(200))
     message: Mapped[str] = mapped_column(Text, default="")
     dedupe_key: Mapped[str] = mapped_column(String(150))

@@ -1,19 +1,42 @@
-"""روتر اصلی چرخه کار: ثبت درخواست و عبور از بخش‌ها — کاربرِ هر مرحله مقصد را انتخاب می‌کند
-(پیش‌فرض: مرحله بعدی؛ با to_stage می‌توان چند مرحله جلو پرید یا به مرحله قبل بازگشت)"""
+"""روتر اصلی چرخه کار: ثبت درخواست و عبور از بخش‌ها و واحدهای سفارشی — کاربرِ هر مرحله مقصد را
+انتخاب می‌کند (پیش‌فرض: مرحله بعدی؛ با to_stage می‌توان چند مرحله جلو پرید یا به مرحله قبل بازگشت).
+
+هر مرحله با کلید رشته‌ای شناخته می‌شود: مقدار بخش ثابت («initial»، «sales»، …، «final») یا
+«unit:{id}» برای واحد سفارشی تعریف‌شده توسط ادمین؛ گذار، دسترسی، مهلت زمانی، نظر و امتیاز
+همگی روی همین کلیدها کار می‌کنند."""
 import uuid
 from datetime import timedelta
 from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
 from ..alarm_engine import evaluate_pause_alarms
 from ..auth import get_current_user, require_sections
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..models import Attachment, Priority, Role, Section, StageDeadline, StageGroup, StageLog, StageOpinion, StageScore, Status, User, WorkRequest, naive_utcnow, utcnow
+from ..models import (
+    Attachment,
+    Priority,
+    Role,
+    Section,
+    StageDeadline,
+    StageGroup,
+    StageLog,
+    StageNote,
+    StageOpinion,
+    StageScore,
+    StageUnit,
+    Status,
+    User,
+    WorkRequest,
+    naive_utcnow,
+    parse_stage_key,
+    unit_key,
+    utcnow,
+)
 from ..schemas import (
     AttachmentOut,
     DeadlineNote,
@@ -32,6 +55,7 @@ from ..schemas import (
     StageStateSet,
     SubmitIn,
     TechnicalIn,
+    UnitActionIn,
     WarehouseIn,
 )
 
@@ -46,7 +70,7 @@ STAGE_STATE_LABELS = {
     "stopped": "کار متوقف است",
 }
 
-# هر بخش عملیاتی روی درخواست‌های با کدام وضعیت اقدام می‌کند
+# هر بخش عملیاتی ثابت روی درخواست‌های با کدام وضعیت اقدام می‌کند
 # (بخش initial درخواست‌های خودش را می‌بیند و بخش final روی وضعیت final_approval اقدام می‌کند)
 SECTION_TO_STATUS = {
     Section.sales: Status.sales,
@@ -56,10 +80,7 @@ SECTION_TO_STATUS = {
     Section.final: Status.final_approval,
 }
 
-# مقصدهای مجاز چرخه کار: هر شش بخش (کلید = مقدار فیلد to_stage در API)
-CYCLE_TARGETS = {Section.initial: Status.initial, **SECTION_TO_STATUS}
-
-# نگاشت وضعیت درخواست به بخش چرخه کار — برای یافتن مهلت زمانی مرحله جاری و شروع خودکار تایمرها
+# نگاشت وضعیت درخواست به بخش ثابت چرخه کار — برای شروع خودکار تایمرها و یافتن مهلت زمانی مرحله جاری
 STATUS_TO_SECTION = {
     Status.initial: Section.initial,
     Status.sales: Section.sales,
@@ -69,7 +90,18 @@ STATUS_TO_SECTION = {
     Status.final_approval: Section.final,
 }
 
-# برچسب فارسی بخش‌ها برای متن لاگ‌های مهلت زمانی
+# کلیدهای جریان به وضعیت — کلید هر مرحله: مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی
+FIXED_KEY_TO_STATUS = {
+    Section.initial.value: Status.initial,
+    Section.sales.value: Status.sales,
+    Section.warehouse.value: Status.warehouse,
+    Section.technical.value: Status.technical,
+    Section.finance.value: Status.finance,
+    Section.final.value: Status.final_approval,
+}
+STATUS_TO_KEY = {st: k for k, st in FIXED_KEY_TO_STATUS.items()}
+
+# برچسب فارسی بخش‌های ثابت برای متن لاگ‌ها
 SECTION_FA = {
     Section.initial: "درخواست اولیه",
     Section.sales: "فروش",
@@ -79,53 +111,93 @@ SECTION_FA = {
     Section.final: "تائید نهایی",
 }
 
-# ترتیب گروه اصلی پیش‌فرض — جریان درخواست‌های بدون گروه اختصاصی (همان چرخه کار همیشه‌شکل)
-DEFAULT_FLOW_SECTIONS = [Section.sales, Section.warehouse, Section.technical, Section.finance]
+
+def _stage_fa(db: Session, key: str) -> str:
+    """برچسب فارسی کلید مرحله — برچسب بخش ثابت یا نام واحد سفارشی؛ برای کلید ناشناخته خود کلید"""
+    sec, uid = parse_stage_key(key)
+    if sec is not None:
+        return SECTION_FA.get(sec, key)
+    if uid is not None:
+        unit = db.get(StageUnit, uid)
+        return unit.name if unit is not None else "واحد سفارشی"
+    return key
 
 
-def _flow_sections(req: WorkRequest) -> list[Section]:
-    """بخش‌های میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی در ثبت"""
-    return req.group_sections
+def _status_for_key(key: str) -> tuple[Status | None, int | None]:
+    """وضعیت و شناسه واحد متناظر کلید مرحله — کلید ناشناخته (None, None) برمی‌گرداند"""
+    sec, uid = parse_stage_key(key)
+    if sec is not None:
+        st = FIXED_KEY_TO_STATUS.get(key)
+        return (st, None) if st is not None else (None, None)
+    if uid is not None:
+        return Status.custom_stage, uid
+    return None, None
 
 
-def _allowed_targets(req: WorkRequest) -> set[Status]:
+def _log_stage_key(lg: StageLog, side: str) -> str | None:
+    """کلید مرحله یک سمت لاگ بر مبنای کلیدهای جریان (فاز تائید نهایی «final» است) — برای
+    یافتن مهلت زمانی، نظر و امتیاز هر مرحله از تاریخچه"""
+    st = getattr(lg, f"{side}_status")
+    if st is None:
+        return None
+    if st == Status.custom_stage:
+        return unit_key(getattr(lg, f"{side}_unit_id"))
+    return STATUS_TO_KEY.get(st)
+
+
+def _set_stage(req: WorkRequest, key: str) -> tuple[Status, int | None]:
+    """نشاندن درخواست روی مرحله کلید داده‌شده — وضعیت و واحد جاری را هم‌زمان تنظیم می‌کند"""
+    st, uid = _status_for_key(key)
+    req.status = st
+    req.stage_unit_id = uid
+    return st, uid
+
+
+def _flow_keys(req: WorkRequest) -> list[str]:
+    """کلیدهای میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی"""
+    return req.group_keys
+
+
+def _allowed_keys(req: WorkRequest) -> set[str]:
     """مقصدهای مجاز جابه‌جایی برای این درخواست — ابتدا و انتهای جریان (درخواست اولیه/تائید نهایی)
-    به‌همراه بخش‌های گروه مراحل خودش؛ پرش و بازگشت فقط داخل همین جریان"""
-    sections = set(req.group_sections) | {Section.initial, Section.final}
-    return {CYCLE_TARGETS[s] for s in sections}
+    به‌همراه مراحل گروه مراحل خودش؛ پرش و بازگشت فقط داخل همین جریان"""
+    return set(req.group_keys) | {Section.initial.value, Section.final.value}
 
 
-def _default_next_status(req: WorkRequest, current: Section) -> Status:
+def _default_next_key(req: WorkRequest, current: str) -> str | None:
     """مقصد پیش‌فرضِ تایید مرحله جاری — مرحله بعدی در گروه مراحل؛ اگر آخرین مرحله گروه باشد تائید نهایی"""
-    flow = req.group_sections
+    flow = req.group_keys
     if current in flow:
         idx = flow.index(current)
         if idx + 1 < len(flow):
-            return CYCLE_TARGETS[flow[idx + 1]]
-    return Status.final_approval
+            return flow[idx + 1]
+    return Section.final.value
 
 
-def _resolve_target(to_stage: Section | None, current: Section, default: Status, allowed: set[Status] | None = None) -> Status:
-    """تبدیل انتخاب مقصد کاربر به وضعیت — None یعنی مرحله پیش‌فرض (بعدی در گروه مراحل).
+def _resolve_target(to_stage: str | None, current: str, default: str | None, allowed: set[str] | None = None) -> str | None:
+    """تبدیل انتخاب مقصد کاربر به کلید مرحله — None یعنی مرحله پیش‌فرض (بعدی در گروه مراحل).
 
     کاربرِ هر مرحله می‌تواند درخواست را چند مرحله جلو ببرد (پرش) یا به مرحله قبل‌تر
     بازگرداند؛ تنها مقصد نامعتبر، همان مرحله فعلی است (اقدام بدون جابه‌جایی) و
-    مقصد باید در گروه مراحلِ همان درخواست باشد.
+    مقصد باید در گروه مراحلِ همان درخواست باشد. کلید ناشناخته → 422.
     """
     if to_stage is None:
         return default
+    to_stage = to_stage.strip()
+    st, _uid = _status_for_key(to_stage)
+    if st is None:
+        raise HTTPException(status_code=422, detail="مقصد نامعتبر است — کلید مرحله شناخته‌شده نیست")
     if to_stage == current:
         raise HTTPException(
             status_code=400,
             detail="مرحله مقصد نمی‌تواند همان مرحله فعلی باشد",
         )
-    target = CYCLE_TARGETS[to_stage]
-    if allowed is not None and target not in allowed:
+    if allowed is not None and to_stage not in allowed:
         raise HTTPException(
             status_code=400,
             detail="این مرحله در گروه مراحل این درخواست نیست — مقصد باید یکی از مراحل گروه انتخابی باشد",
         )
-    return target
+    return to_stage
 
 
 def _get_request(db: Session, rid: int, allow_deleted: bool = False) -> WorkRequest:
@@ -142,11 +214,9 @@ def _is_owner(user: User, req: WorkRequest) -> bool:
 
 
 def _has_stage_access(user: User, req: WorkRequest) -> bool:
-    """آیا کاربر به‌واسطه بخش‌هایش اجازه دیدن/اقدام روی وضعیت فعلی این درخواست را دارد؟"""
-    return any(
-        req.status == st and user.has_section(sec)
-        for sec, st in SECTION_TO_STATUS.items()
-    )
+    """آیا کاربر به‌واسطه بخش‌ها/واحدهایش اجازه دیدن/اقدام روی وضعیت فعلی این درخواست را دارد؟"""
+    key = req.current_stage_key
+    return key is not None and user.has_stage(key)
 
 
 def _ensure_can_view(user: User, req: WorkRequest) -> None:
@@ -163,6 +233,8 @@ def _log(
     actor: User,
     note: str = "",
     from_status: Status | None = None,
+    to_unit: int | None = None,
+    from_unit: int | None = None,
 ) -> None:
     db.add(
         StageLog(
@@ -170,29 +242,31 @@ def _log(
             action=action,
             to_status=to_status,
             from_status=from_status,
+            to_unit_id=to_unit,
+            from_unit_id=from_unit,
             actor_id=actor.id,
             note=note or "",
         )
     )
-    _start_stage_deadlines(db, req.id, to_status)
+    _start_stage_deadlines(db, req.id, to_status, to_unit)
 
 
-def _start_stage_deadlines(db: Session, request_id: int, to_status: Status) -> None:
+def _start_stage_deadlines(db: Session, request_id: int, to_status: Status, to_unit: int | None = None) -> None:
     """شروع خودکار تایمر مهلت زمانیِ مرحله‌ای که درخواست تازه به آن رسیده است —
     مهلت زمانی‌های پیش‌تعریف‌شده برای مراحل آینده (is_started=False) با ورود درخواست به آن مرحله
     از همین لحظه شروع به شمارش می‌کنند؛ تایمرهای شروع‌شده دست‌نخورده می‌مانند"""
-    section = STATUS_TO_SECTION.get(to_status)
-    if section is None:
-        return
-    pending = (
-        db.query(StageDeadline)
-        .filter(
-            StageDeadline.request_id == request_id,
-            StageDeadline.stage == section,
-            StageDeadline.is_started.is_(False),
-        )
-        .first()
+    query = db.query(StageDeadline).filter(
+        StageDeadline.request_id == request_id,
+        StageDeadline.is_started.is_(False),
     )
+    if to_status == Status.custom_stage:
+        query = query.filter(StageDeadline.stage.is_(None), StageDeadline.stage_unit_id == to_unit)
+    else:
+        section = STATUS_TO_SECTION.get(to_status)
+        if section is None:
+            return
+        query = query.filter(StageDeadline.stage == section, StageDeadline.stage_unit_id.is_(None))
+    pending = query.first()
     if pending is None:
         return
     now = naive_utcnow()
@@ -286,8 +360,13 @@ def list_requests(
     query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None)).order_by(WorkRequest.updated_at.desc())
     if user.role != Role.manager:
         conditions = [WorkRequest.created_by == user.id]
-        for section, st in SECTION_TO_STATUS.items():
-            if user.has_section(section):
+        for key in (user.sections or []):
+            st, uid = _status_for_key(key)
+            if st is None:
+                continue
+            if st == Status.custom_stage:
+                conditions.append(and_(WorkRequest.status == st, WorkRequest.stage_unit_id == uid))
+            else:
                 conditions.append(WorkRequest.status == st)
         query = query.filter(or_(*conditions))
     if status:
@@ -370,16 +449,20 @@ def upload_attachments(
 
 @router.post("/{rid}/submit", response_model=RequestOut)
 def submit_request(rid: int, body: SubmitIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ارسال درخواست اولیه توسط کارشناس ثبت — مقصد پیش‌فرض فروش، یا بخش دیگری با to_stage"""
+    """ارسال درخواست اولیه توسط کارشناس ثبت — مقصد پیش‌فرض اولین مرحله گروه مراحل، یا مرحله دیگری با to_stage"""
     req = _get_request(db, rid)
     if user.role != Role.manager and not _is_owner(user, req):
         raise HTTPException(status_code=403, detail="فقط کارشناس ثبت می‌تواند درخواست را ارسال کند")
     if req.status != Status.initial:
         raise HTTPException(status_code=400, detail="این درخواست در وضعیت درخواست اولیه نیست")
+    flow = _flow_keys(req)
+    if not flow:
+        raise HTTPException(status_code=400, detail="گروه مراحل این درخواست فاقد مرحله است — ابتدا مراحل گروه را ویرایش کنید")
     old = req.status
-    target = _resolve_target(body.to_stage, Section.initial, CYCLE_TARGETS[_flow_sections(req)[0]], _allowed_targets(req))
-    req.status = target
-    _log(db, req, "submit", target, user, body.note, from_status=old)
+    old_unit = req.stage_unit_id
+    target_key = _resolve_target(body.to_stage, Section.initial.value, flow[0], _allowed_keys(req))
+    target_status, target_unit = _set_stage(req, target_key)
+    _log(db, req, "submit", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -410,13 +493,16 @@ def sales_action(rid: int, body: SalesIn, user: User = Depends(require_sections(
     if req.status != Status.sales:
         raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان فروش نیست")
     old = req.status
+    old_unit = req.stage_unit_id
     if body.approve:
         req.sales_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.sales, _default_next_status(req, Section.sales), _allowed_targets(req))
-        _log(db, req, "sales", req.status, user, body.note, from_status=old)
+        target_key = _resolve_target(body.to_stage, Section.sales.value, _default_next_key(req, Section.sales.value), _allowed_keys(req))
+        target_status, target_unit = _set_stage(req, target_key)
+        _log(db, req, "sales", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -431,13 +517,16 @@ def warehouse_action(rid: int, body: WarehouseIn, user: User = Depends(require_s
     if req.status != Status.warehouse:
         raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان انبار نیست")
     old = req.status
+    old_unit = req.stage_unit_id
     if body.approve:
         req.warehouse_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.warehouse, _default_next_status(req, Section.warehouse), _allowed_targets(req))
-        _log(db, req, "warehouse", req.status, user, body.note, from_status=old)
+        target_key = _resolve_target(body.to_stage, Section.warehouse.value, _default_next_key(req, Section.warehouse.value), _allowed_keys(req))
+        target_status, target_unit = _set_stage(req, target_key)
+        _log(db, req, "warehouse", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -452,13 +541,16 @@ def technical_action(rid: int, body: TechnicalIn, user: User = Depends(require_s
     if req.status != Status.technical:
         raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان فنی نیست")
     old = req.status
+    old_unit = req.stage_unit_id
     if body.approve:
         req.technical_note = body.note.strip() or None
-        req.status = _resolve_target(body.to_stage, Section.technical, _default_next_status(req, Section.technical), _allowed_targets(req))
-        _log(db, req, "technical", req.status, user, body.note, from_status=old)
+        target_key = _resolve_target(body.to_stage, Section.technical.value, _default_next_key(req, Section.technical.value), _allowed_keys(req))
+        target_status, target_unit = _set_stage(req, target_key)
+        _log(db, req, "technical", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -475,13 +567,16 @@ def finance_action(rid: int, body: FinanceIn, user: User = Depends(require_secti
     if req.status != Status.finance:
         raise HTTPException(status_code=400, detail="این درخواست در بخش دپارتمان مالی نیست")
     old = req.status
+    old_unit = req.stage_unit_id
     req.finance_note = body.note.strip() or None
     if body.approve:
-        req.status = _resolve_target(body.to_stage, Section.finance, _default_next_status(req, Section.finance), _allowed_targets(req))
-        _log(db, req, "finance", req.status, user, body.note, from_status=old)
+        target_key = _resolve_target(body.to_stage, Section.finance.value, _default_next_key(req, Section.finance.value), _allowed_keys(req))
+        target_status, target_unit = _set_stage(req, target_key)
+        _log(db, req, "finance", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -497,14 +592,61 @@ def final_action(rid: int, body: FinalIn, user: User = Depends(require_sections(
     if req.status != Status.final_approval:
         raise HTTPException(status_code=400, detail="این درخواست در مرحله تائید نهایی نیست")
     old = req.status
+    old_unit = req.stage_unit_id
     req.final_note = body.note.strip() or None
     if body.approve:
         # بدون to_stage درخواست تکمیل می‌شود؛ با to_stage به مرحله انتخابی جریان بازمی‌گردد
-        req.status = _resolve_target(body.to_stage, Section.final, Status.completed, _allowed_targets(req))
-        _log(db, req, "final", req.status, user, body.note, from_status=old)
+        target_key = _resolve_target(body.to_stage, Section.final.value, None, _allowed_keys(req))
+        if target_key is None:
+            req.status = Status.completed
+            req.stage_unit_id = None
+            _log(db, req, "final", Status.completed, user, body.note, from_status=old, from_unit=old_unit)
+        else:
+            target_status, target_unit = _set_stage(req, target_key)
+            _log(db, req, "final", target_status, user, body.note, from_status=old, to_unit=target_unit, from_unit=old_unit)
     else:
         req.status = Status.rejected
-        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old)
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
+    db.commit()
+    db.refresh(req)
+    return req
+
+
+# ---------- اقدام روی مرحله واحدهای سفارشی ----------
+
+
+@router.post("/{rid}/unit/{unit_id}", response_model=RequestOut)
+def unit_action(rid: int, unit_id: int, body: UnitActionIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """اقدام روی مرحله یک واحد سفارشی توسط کاربران همان واحد (یا منیجر) — تایید با ثبت گزارش
+    (معادل گزارش بخش‌های ثابت) و انتقال به مقصد، یا رد درخواست"""
+    req = _get_request(db, rid)
+    unit = db.get(StageUnit, unit_id)
+    if unit is None:
+        raise HTTPException(status_code=404, detail="واحد سفارشی یافت نشد")
+    if req.status != Status.custom_stage or req.stage_unit_id != unit_id:
+        raise HTTPException(status_code=400, detail=f"این درخواست در مرحله واحد «{unit.name}» نیست")
+    if user.role != Role.manager and not user.has_stage(unit.key):
+        raise HTTPException(status_code=403, detail="اقدام روی این مرحله فقط توسط کاربران همین واحد یا منیجر امکان‌پذیر است")
+    old = req.status
+    old_unit = req.stage_unit_id
+    if body.approve:
+        note = body.note.strip()
+        if note:
+            existing = db.query(StageNote).filter(StageNote.request_id == req.id, StageNote.stage_unit_id == unit_id).first()
+            if existing:
+                existing.body = note
+                existing.author_id = user.id
+                existing.updated_at = utcnow()
+            else:
+                db.add(StageNote(request_id=req.id, stage_unit_id=unit_id, body=note, author_id=user.id))
+        target_key = _resolve_target(body.to_stage, unit.key, _default_next_key(req, unit.key), _allowed_keys(req))
+        target_status, target_unit = _set_stage(req, target_key)
+        _log(db, req, "unit", target_status, user, note, from_status=old, to_unit=target_unit, from_unit=old_unit)
+    else:
+        req.status = Status.rejected
+        req.stage_unit_id = None
+        _log(db, req, "reject", Status.rejected, user, body.note, from_status=old, from_unit=old_unit)
     db.commit()
     db.refresh(req)
     return req
@@ -518,15 +660,37 @@ def _require_manager(user: User) -> None:
         raise HTTPException(status_code=403, detail="امتیازدهی کیفیت فقط توسط منیجر امکان‌پذیر است")
 
 
-def _scoreable_stages(req: WorkRequest) -> set[Section]:
-    """مرحله‌هایی که در این درخواست روی آن‌ها کار شده — از تاریخچه جابه‌جایی‌ها (مبدأ و مقصد هر مرحله)."""
-    status_to_section = {st: sec for sec, st in CYCLE_TARGETS.items()}
-    stages = set()
+def _scoreable_keys(req: WorkRequest) -> set[str]:
+    """مرحله‌هایی که در این درخواست روی آن‌ها کار شده — کلیدهای جریان از تاریخچه جابه‌جایی‌ها
+    (مبدأ و مقصد هر لاگ؛ تائید نهایی با کلید «final»)"""
+    keys = set()
     for lg in req.logs:
-        for st in (lg.from_status, lg.to_status):
-            if st in status_to_section:
-                stages.add(status_to_section[st])
-    return stages
+        for k in (_log_stage_key(lg, "from"), _log_stage_key(lg, "to")):
+            if k is not None:
+                keys.add(k)
+    return keys
+
+
+def _score_out(db: Session, s: StageScore) -> ScoreOut:
+    """خروجی امتیاز با کلید رشته‌ای مرحله (بخش ثابت یا «unit:{id}»)"""
+    return ScoreOut(
+        id=s.id,
+        stage=s.stage_key or "",
+        score=s.score,
+        note=s.note,
+        created_at=s.created_at,
+        updated_at=s.updated_at,
+        rater=s.rater,
+    )
+
+
+def _get_stage_score(db: Session, rid: int, key: str) -> StageScore | None:
+    """رکورد امتیاز یک مرحله از درخواست — جست‌وجو بر مبنای کلید (بخش ثابت یا واحد سفارشی)"""
+    sec, uid = parse_stage_key(key)
+    query = db.query(StageScore).filter(StageScore.request_id == rid)
+    if sec is not None:
+        return query.filter(StageScore.stage == sec, StageScore.stage_unit_id.is_(None)).first()
+    return query.filter(StageScore.stage.is_(None), StageScore.stage_unit_id == uid).first()
 
 
 @router.get("/{rid}/scores", response_model=list[ScoreOut])
@@ -534,7 +698,8 @@ def list_scores(rid: int, user: User = Depends(get_current_user), db: Session = 
     """امتیازهای کیفیت ثبت‌شده برای مراحل این درخواست — فقط منیجر"""
     _require_manager(user)
     req = _get_request(db, rid)
-    return db.query(StageScore).filter(StageScore.request_id == req.id).order_by(StageScore.id).all()
+    scores = db.query(StageScore).filter(StageScore.request_id == req.id).order_by(StageScore.id).all()
+    return [_score_out(db, s) for s in scores]
 
 
 @router.post("/{rid}/scores", response_model=ScoreOut, status_code=201)
@@ -543,9 +708,11 @@ def rate_stage(rid: int, body: ScoreCreate, user: User = Depends(get_current_use
     مرحله باید در تاریخچه درخواست کار شده باشد و امتیاز قبلی همان مرحله جایگزین می‌شود"""
     _require_manager(user)
     req = _get_request(db, rid)
-    if body.stage not in _scoreable_stages(req):
+    key = body.stage.strip()
+    if key not in _scoreable_keys(req):
         raise HTTPException(status_code=400, detail="این مرحله هنوز در این درخواست کار نشده است")
-    existing = db.query(StageScore).filter(StageScore.request_id == req.id, StageScore.stage == body.stage).first()
+    sec, uid = parse_stage_key(key)
+    existing = _get_stage_score(db, req.id, key)
     if existing:
         existing.score = body.score
         existing.note = body.note.strip()
@@ -553,11 +720,18 @@ def rate_stage(rid: int, body: ScoreCreate, user: User = Depends(get_current_use
         existing.updated_at = utcnow()
         target = existing
     else:
-        target = StageScore(request_id=req.id, stage=body.stage, score=body.score, note=body.note.strip(), rated_by=user.id)
+        target = StageScore(
+            request_id=req.id,
+            stage=sec,
+            stage_unit_id=uid,
+            score=body.score,
+            note=body.note.strip(),
+            rated_by=user.id,
+        )
         db.add(target)
     db.commit()
     db.refresh(target)
-    return target
+    return _score_out(db, target)
 
 
 # ---------- وضعیت کاری مرحله جاری (کاربران همان بخش) ----------
@@ -565,14 +739,14 @@ def rate_stage(rid: int, body: ScoreCreate, user: User = Depends(get_current_use
 
 @router.post("/{rid}/stage-state", response_model=RequestOut)
 def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ثبت شرایط کاری مرحله جاری توسط کاربران همان بخش (یا منیجر):
-    در حال انجام / در حالت بررسی / متوقف + یک توضیح دلخواه برای دلیل — ثبت در تاریخچه هم انجام می‌شود"""
+    """ثبت شرایط کاری مرحله جاری توسط کاربران همان بخش/واحد (یا منیجر):
+    در حال انجام / در حالت بررسی / متوقف + یک توضیح برای دلیل — ثبت در تاریخچه هم انجام می‌شود"""
     req = _get_request(db, rid)
-    current_section = {st: sec for sec, st in CYCLE_TARGETS.items()}.get(req.status)
-    if current_section is None:
+    current_key = req.current_stage_key
+    if current_key is None:
         raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده وضعیت مرحله ثبت نمی‌شود")
-    if user.role != Role.manager and current_section not in (user.sections or []):
-        raise HTTPException(status_code=403, detail="ثبت وضعیت مرحله فقط توسط کاربران همان بخش امکان‌پذیر است")
+    if user.role != Role.manager and not user.has_stage(current_key):
+        raise HTTPException(status_code=403, detail="ثبت وضعیت مرحله فقط توسط کاربران همان بخش/واحد امکان‌پذیر است")
     req.stage_state = body.state
     req.stage_state_note = body.note.strip()
     req.stage_state_at = utcnow()
@@ -580,7 +754,16 @@ def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_curr
     note = STAGE_STATE_LABELS[body.state]
     if body.note.strip():
         note += f" — {body.note.strip()}"
-    db.add(StageLog(request_id=req.id, action="stage_state", to_status=req.status, actor_id=user.id, note=note))
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="stage_state",
+            to_status=req.status,
+            to_unit_id=req.stage_unit_id,
+            actor_id=user.id,
+            note=note,
+        )
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -589,42 +772,53 @@ def set_stage_state(rid: int, body: StageStateSet, user: User = Depends(get_curr
 # ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
 
 
-def _opinion_stage_section(req: WorkRequest) -> Section | None:
-    """بخش مرحله جاری درخواست — نظر کاربر درباره همین ارجاع ثبت می‌شود؛
+def _opinion_stage_key(req: WorkRequest) -> str | None:
+    """کلید مرحله جاری درخواست — نظر کاربر درباره همین ارجاع ثبت می‌شود؛
     برای درخواست‌های تکمیل‌شده/ردشده None"""
-    return {st: sec for sec, st in CYCLE_TARGETS.items()}.get(req.status)
+    return req.current_stage_key
 
 
-def _can_write_opinion(user: User, req: WorkRequest, section: Section) -> bool:
-    """ثبت نظر: منیجر یا کاربرِ همان بخش ارجاع‌شده"""
-    return user.role == Role.manager or section in (user.sections or [])
+def _get_opinion(db: Session, rid: int, key: str) -> StageOpinion | None:
+    """رکورد نظر یک مرحله از درخواست — جست‌وجو بر مبنای کلید (بخش ثابت یا واحد سفارشی)"""
+    sec, uid = parse_stage_key(key)
+    query = db.query(StageOpinion).filter(StageOpinion.request_id == rid)
+    if sec is not None:
+        return query.filter(StageOpinion.stage == sec, StageOpinion.stage_unit_id.is_(None)).first()
+    return query.filter(StageOpinion.stage.is_(None), StageOpinion.stage_unit_id == uid).first()
+
+
+def _can_write_opinion(user: User, req: WorkRequest, key: str) -> bool:
+    """ثبت نظر: منیجر یا کاربرِ همان بخش/واحد ارجاع‌شده"""
+    return user.role == Role.manager or user.has_stage(key)
 
 
 @router.post("/{rid}/opinion", response_model=RequestOut)
 def set_opinion(rid: int, body: OpinionSet, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ثبت/ویرایش «نظر کاربر» درباره بخش ارجاع‌شده — کاربران همان بخش (یا منیجر)؛
+    """ثبت/ویرایش «نظر کاربر» درباره بخش/واحد ارجاع‌شده — کاربران همان مرحله (یا منیجر)؛
     ثبت دوباره نظر همان مرحله، نظر قبلی را به‌روزرسانی می‌کند و در تاریخچه ثبت می‌شود"""
     req = _get_request(db, rid)
-    section = _opinion_stage_section(req)
-    if section is None:
+    key = _opinion_stage_key(req)
+    if key is None:
         raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده نظر ثبت نمی‌شود")
-    if not _can_write_opinion(user, req, section):
-        raise HTTPException(status_code=403, detail="ثبت نظر فقط توسط کاربران همین بخش امکان‌پذیر است")
+    if not _can_write_opinion(user, req, key):
+        raise HTTPException(status_code=403, detail="ثبت نظر فقط توسط کاربران همین بخش/واحد امکان‌پذیر است")
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="متن نظر نمی‌تواند خالی باشد")
-    existing = db.query(StageOpinion).filter(StageOpinion.request_id == req.id, StageOpinion.stage == section).first()
+    stage_fa = _stage_fa(db, key)
+    existing = _get_opinion(db, req.id, key)
     if existing:
         existing.body = text
         existing.author_id = user.id
         existing.updated_at = utcnow()
         action = "opinion_updated"
-        note = f"ویرایش «نظر کاربر» مرحله «{SECTION_FA[section]}»"
+        note = f"ویرایش «نظر کاربر» مرحله «{stage_fa}»"
     else:
-        db.add(StageOpinion(request_id=req.id, stage=section, body=text, author_id=user.id))
+        sec, uid = parse_stage_key(key)
+        db.add(StageOpinion(request_id=req.id, stage=sec, stage_unit_id=uid, body=text, author_id=user.id))
         action = "opinion_set"
-        note = f"ثبت «نظر کاربر» درباره مرحله ارجاع‌شده «{SECTION_FA[section]}»"
-    db.add(StageLog(request_id=req.id, action=action, to_status=req.status, actor_id=user.id, note=f"{note}: {text}"))
+        note = f"ثبت «نظر کاربر» درباره مرحله ارجاع‌شده «{stage_fa}»"
+    db.add(StageLog(request_id=req.id, action=action, to_status=req.status, to_unit_id=req.stage_unit_id, actor_id=user.id, note=f"{note}: {text}"))
     db.commit()
     db.refresh(req)
     return req
@@ -634,10 +828,10 @@ def set_opinion(rid: int, body: OpinionSet, user: User = Depends(get_current_use
 def cancel_opinion(rid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """لغو نظر کاربر مرحله جاری — فقط نویسنده نظر یا منیجر؛ حذف در تاریخچه ثبت می‌شود"""
     req = _get_request(db, rid)
-    section = _opinion_stage_section(req)
-    if section is None:
+    key = _opinion_stage_key(req)
+    if key is None:
         raise HTTPException(status_code=400, detail="برای درخواست‌های تکمیل‌شده یا ردشده نظر ثبت نمی‌شود")
-    existing = db.query(StageOpinion).filter(StageOpinion.request_id == req.id, StageOpinion.stage == section).first()
+    existing = _get_opinion(db, req.id, key)
     if existing is None:
         raise HTTPException(status_code=404, detail="برای این مرحله نظری ثبت نشده است")
     if user.role != Role.manager and existing.author_id != user.id:
@@ -648,8 +842,9 @@ def cancel_opinion(rid: int, user: User = Depends(get_current_user), db: Session
             request_id=req.id,
             action="opinion_removed",
             to_status=req.status,
+            to_unit_id=req.stage_unit_id,
             actor_id=user.id,
-            note=f"لغو «نظر کاربر» مرحله «{SECTION_FA[section]}»",
+            note=f"لغو «نظر کاربر» مرحله «{_stage_fa(db, key)}»",
         )
     )
     db.commit()
@@ -672,17 +867,31 @@ def _duration_text(days: int, hours: int) -> str:
     return " و ".join(parts)
 
 
-def _get_deadline(db: Session, rid: int, stage: Section) -> StageDeadline:
-    dl = db.query(StageDeadline).filter(StageDeadline.request_id == rid, StageDeadline.stage == stage).first()
+def _parse_stage_key_param(key: str) -> str:
+    """اعتبارسنجی کلید مرحله در مسیر API — کلید ناشناخته خطای ۴۰۰ می‌گیرد"""
+    st, _uid = _status_for_key(key)
+    if st is None:
+        raise HTTPException(status_code=400, detail="مرحله نامعتبر است")
+    return key
+
+
+def _get_deadline(db: Session, rid: int, key: str) -> StageDeadline:
+    """رکورد مهلت زمانی یک مرحله از درخواست — جست‌وجو بر مبنای کلید (بخش ثابت یا واحد سفارشی)"""
+    sec, uid = parse_stage_key(key)
+    query = db.query(StageDeadline).filter(StageDeadline.request_id == rid)
+    if sec is not None:
+        dl = query.filter(StageDeadline.stage == sec, StageDeadline.stage_unit_id.is_(None)).first()
+    else:
+        dl = query.filter(StageDeadline.stage.is_(None), StageDeadline.stage_unit_id == uid).first()
     if dl is None:
         raise HTTPException(status_code=404, detail="برای این مرحله مهلت زمانی تعیین نشده است")
     return dl
 
 
-def _require_stage_access(user: User, stage: Section) -> None:
-    """توقف/ادامه تایمر: منیجر یا کاربرِ همان بخش چرخه کار"""
-    if user.role != Role.manager and not user.has_section(stage):
-        raise HTTPException(status_code=403, detail="توقف و ادامه تایمر فقط توسط کاربران همان بخش یا منیجر امکان‌پذیر است")
+def _require_stage_access(user: User, key: str) -> None:
+    """توقف/ادامه تایمر: منیجر یا کاربرِ همان بخش/واحد چرخه کار"""
+    if user.role != Role.manager and not user.has_stage(key):
+        raise HTTPException(status_code=403, detail="توقف و ادامه تایمر فقط توسط کاربران همان بخش/واحد یا منیجر امکان‌پذیر است")
 
 
 @router.get("/{rid}/deadlines", response_model=list[DeadlineOut])
@@ -700,23 +909,30 @@ def set_deadline(rid: int, body: DeadlineSet, user: User = Depends(get_current_u
     if user.role != Role.manager:
         raise HTTPException(status_code=403, detail="تعیین مهلت زمانی فقط توسط منیجر امکان‌پذیر است")
     req = _get_request(db, rid)
-    if body.stage not in ({Section.initial, Section.final} | set(req.group_sections)):
+    key = body.stage.strip()
+    sec, uid = parse_stage_key(key)
+    if sec is None and uid is None:
+        raise HTTPException(status_code=400, detail="مرحله نامعتبر است")
+    if key not in ({Section.initial.value, Section.final.value} | set(req.group_keys)):
         raise HTTPException(status_code=400, detail="این مرحله در گروه مراحل این درخواست نیست — مهلت زمانی فقط برای مراحل جریان همین درخواست تعیین می‌شود")
     total = body.days * 1440 + body.hours * 60
     if total <= 0:
         raise HTTPException(status_code=400, detail="مدت مهلت زمانی باید بیشتر از صفر باشد (روز یا ساعت را وارد کنید)")
     now = naive_utcnow()
     # مرحله جاری یا گذشته: شمارش از الان؛ مرحله آینده: با ورود درخواست به آن مرحله شروع می‌شود
-    stage_status = CYCLE_TARGETS[body.stage]
-    started = req.status == stage_status or any(l.to_status == stage_status for l in req.logs)
-    existing = db.query(StageDeadline).filter(StageDeadline.request_id == req.id, StageDeadline.stage == body.stage).first()
+    started = req.current_stage_key == key or any(_log_stage_key(lg, "to") == key for lg in req.logs)
+    query = db.query(StageDeadline).filter(StageDeadline.request_id == req.id)
+    if sec is not None:
+        existing = query.filter(StageDeadline.stage == sec, StageDeadline.stage_unit_id.is_(None)).first()
+    else:
+        existing = query.filter(StageDeadline.stage.is_(None), StageDeadline.stage_unit_id == uid).first()
     if existing:
         dl = existing
         dl.duration_minutes = total
         dl.set_by = user.id
         dl.updated_at = now
     else:
-        dl = StageDeadline(request_id=req.id, stage=body.stage, duration_minutes=total, set_by=user.id)
+        dl = StageDeadline(request_id=req.id, stage=sec, stage_unit_id=uid, duration_minutes=total, set_by=user.id)
         db.add(dl)
     dl.is_started = started
     dl.start_at = now if started else None
@@ -724,38 +940,51 @@ def set_deadline(rid: int, body: DeadlineSet, user: User = Depends(get_current_u
     dl.is_paused = False
     dl.paused_at = None
     dl.paused_minutes = 0.0
+    stage_status, stage_unit = _status_for_key(key)
     prefix = "ویرایش مهلت زمانی" if existing else "تعیین مهلت زمانی"
-    note = f"{prefix} «{_duration_text(body.days, body.hours)}» برای مرحله «{SECTION_FA[body.stage]}»"
+    note = f"{prefix} «{_duration_text(body.days, body.hours)}» برای مرحله «{_stage_fa(db, key)}»"
     if not started:
         note += " — با ورود درخواست به این مرحله شروع می‌شود"
     if body.note.strip():
         note += f" — {body.note.strip()}"
-    db.add(StageLog(request_id=req.id, action="deadline_set", to_status=stage_status, actor_id=user.id, note=note))
+    db.add(
+        StageLog(
+            request_id=req.id,
+            action="deadline_set",
+            to_status=stage_status,
+            to_unit_id=stage_unit,
+            actor_id=user.id,
+            note=note,
+        )
+    )
     db.commit()
     db.refresh(dl)
     return dl
 
 
 @router.post("/{rid}/deadlines/{stage}/pause", response_model=DeadlineOut)
-def pause_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """توقف موقت تایمر مهلت زمانی توسط کاربران همان بخش (یا منیجر) — ثبت دلیل الزامی است؛
+def pause_deadline(rid: int, stage: str, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """توقف موقت تایمر مهلت زمانی توسط کاربران همان بخش/واحد (یا منیجر) — ثبت دلیل الزامی است؛
     شمارش منجمد می‌شود و هنگام ادامه، مدت توقف به انتهای مهلت زمانی اضافه می‌شود"""
     req = _get_request(db, rid)
-    _require_stage_access(user, stage)
-    dl = _get_deadline(db, req.id, stage)
+    key = _parse_stage_key_param(stage)
+    _require_stage_access(user, key)
+    dl = _get_deadline(db, req.id, key)
     if not dl.is_started:
         raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")
     if dl.is_paused:
         raise HTTPException(status_code=400, detail="این تایمر از قبل متوقف است")
     dl.is_paused = True
     dl.paused_at = naive_utcnow()
+    stage_status, stage_unit = _status_for_key(key)
     db.add(
         StageLog(
             request_id=req.id,
             action="deadline_paused",
-            to_status=CYCLE_TARGETS[stage],
+            to_status=stage_status,
+            to_unit_id=stage_unit,
             actor_id=user.id,
-            note=f"توقف موقت تایمر مرحله «{SECTION_FA[stage]}» — دلیل: {body.note.strip()}",
+            note=f"توقف موقت تایمر مرحله «{_stage_fa(db, key)}» — دلیل: {body.note.strip()}",
         )
     )
     db.commit()
@@ -764,12 +993,13 @@ def pause_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = De
 
 
 @router.post("/{rid}/deadlines/{stage}/resume", response_model=DeadlineOut)
-def resume_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ادامه تایمر متوقف‌شده توسط کاربران همان بخش (یا منیجر) — ثبت دلیل الزامی است؛
+def resume_deadline(rid: int, stage: str, body: DeadlineNote, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """ادامه تایمر متوقف‌شده توسط کاربران همان بخش/واحد (یا منیجر) — ثبت دلیل الزامی است؛
     مدت توقف به لحظه هدف مهلت زمانی اضافه می‌شود و شمارش از سر می‌گیرد"""
     req = _get_request(db, rid)
-    _require_stage_access(user, stage)
-    dl = _get_deadline(db, req.id, stage)
+    key = _parse_stage_key_param(stage)
+    _require_stage_access(user, key)
+    dl = _get_deadline(db, req.id, key)
     if not dl.is_started:
         raise HTTPException(status_code=400, detail="این تایمر هنوز شروع نشده است")
     if not dl.is_paused:
@@ -782,13 +1012,15 @@ def resume_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = D
     dl.is_paused = False
     dl.paused_at = None
     dl.updated_at = now
+    stage_status, stage_unit = _status_for_key(key)
     db.add(
         StageLog(
             request_id=req.id,
             action="deadline_resumed",
-            to_status=CYCLE_TARGETS[stage],
+            to_status=stage_status,
+            to_unit_id=stage_unit,
             actor_id=user.id,
-            note=f"ادامه تایمر مرحله «{SECTION_FA[stage]}» پس از {round(elapsed)} دقیقه توقف — دلیل: {body.note.strip()}",
+            note=f"ادامه تایمر مرحله «{_stage_fa(db, key)}» پس از {round(elapsed)} دقیقه توقف — دلیل: {body.note.strip()}",
         )
     )
     db.commit()
@@ -797,20 +1029,23 @@ def resume_deadline(rid: int, stage: Section, body: DeadlineNote, user: User = D
 
 
 @router.delete("/{rid}/deadlines/{stage}", status_code=200)
-def remove_deadline(rid: int, stage: Section, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def remove_deadline(rid: int, stage: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """حذف مهلت زمانی یک مرحله — فقط منیجر"""
     if user.role != Role.manager:
         raise HTTPException(status_code=403, detail="حذف مهلت زمانی فقط توسط منیجر امکان‌پذیر است")
     req = _get_request(db, rid)
-    dl = _get_deadline(db, req.id, stage)
+    key = _parse_stage_key_param(stage)
+    dl = _get_deadline(db, req.id, key)
     db.delete(dl)
+    stage_status, stage_unit = _status_for_key(key)
     db.add(
         StageLog(
             request_id=req.id,
             action="deadline_removed",
-            to_status=CYCLE_TARGETS[stage],
+            to_status=stage_status,
+            to_unit_id=stage_unit,
             actor_id=user.id,
-            note=f"حذف مهلت زمانی مرحله «{SECTION_FA[stage]}»",
+            note=f"حذف مهلت زمانی مرحله «{_stage_fa(db, key)}»",
         )
     )
     db.commit()

@@ -7,6 +7,7 @@ export const STATUS_LABELS = {
   technical: 'دپارتمان فنی',
   finance: 'دپارتمان مالی',
   final_approval: 'تائید نهایی',
+  custom_stage: 'در واحد سفارشی',
   completed: 'تائید و تکمیل‌شده',
   rejected: 'رد شده',
 }
@@ -18,6 +19,7 @@ export const STATUS_COLORS = {
   technical: '#7c3aed',
   finance: '#c026d3',
   final_approval: '#4f46e5',
+  custom_stage: '#0d9488',
   completed: '#16a34a',
   rejected: '#dc2626',
 }
@@ -71,6 +73,7 @@ export const ACTION_LABELS = {
   technical: 'تایید فنی',
   finance: 'تایید مالی',
   final: 'تائید نهایی',
+  unit: 'اقدام واحد سفارشی',
   reject: 'رد درخواست',
   stage_state: 'ثبت وضعیت مرحله',
   opinion_set: 'ثبت نظر کاربر',

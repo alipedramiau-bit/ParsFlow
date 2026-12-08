@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api, fetchToDisk } from '../api'
-import { SECTION_LABELS, SECTION_SHORT, fmtDate } from '../labels'
+import { fmtDate } from '../labels'
+import { stageLabel, stageShort, useUnits } from '../units'
 import AlarmRules from './AlarmRules'
 
 const SECTION_KEYS = ['initial', 'sales', 'warehouse', 'technical', 'finance', 'final']
 const EMPTY_FORM = { username: '', full_name: '', password: '', phone: '', email: '', role: 'user', sections: [] }
 
 export default function UserManagement({ user, onBack }) {
+  const units = useUnits()
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
@@ -262,12 +264,12 @@ export default function UserManagement({ user, onBack }) {
           </p>
         ) : (
           <>
-            <label>دسترسی به بخش‌ها (یک یا چند بخش)</label>
+            <label>دسترسی به بخش‌ها و واحدهای سفارشی (یک یا چند مورد)</label>
             <div className="secgrid">
-              {SECTION_KEYS.map((k) => (
+              {[...SECTION_KEYS, ...units.map((u) => u.key)].map((k) => (
                 <label key={k} className="seccheck">
                   <input type="checkbox" checked={form.sections.includes(k)} onChange={() => toggleSection(k)} />
-                  <span>{SECTION_LABELS[k]}</span>
+                  <span>{stageLabel(units, k)}</span>
                 </label>
               ))}
             </div>

@@ -26,6 +26,7 @@
 | کلید امضا | از متغیر محیطی `WPARSA_SECRET` خوانده می‌شود؛ مقدار پیش‌فرض فقط برای توسعه است | `backend/app/config.py` |
 | کنترل نقش | هر اندپوینت عملیاتی با `require_roles` و چک وضعیت در سمت سرور محافظت می‌شود؛ فرانت‌اند فقط نمایش است | `backend/app/auth.py` و `backend/app/routers/requests.py` |
 | کنترل مشاهده | مدیر همه، درخواست‌کننده فقط درخواست‌های خود، واحدهای عملیاتی فقط درخواست در مرحله خودشان | `backend/app/routers/requests.py` |
+| دسترسی بخش‌ها و واحدهای سفارشی | فهرست `sections` هر کاربر شامل کلید بخش‌های ثابت یا `unit:{id}` است؛ اقدام روی مرحله یک واحد سفارشی فقط برای کاربران همان واحد یا منیجر (`POST /{id}/unit/{unit_id}`)؛ کلیدهای واحد در `PUT /api/users` اعتبارسنجی می‌شوند و حذف واحدِ در حال استفاده در گروه‌ها ممنوع است | `backend/app/routers/users.py` و `backend/app/routers/requests.py` و `backend/app/routers/stage_units.py` |
 | محدودیت فایل | حداکثر **۲۰ مگابایت** برای هر فایل | `backend/app/routers/requests.py` |
 | پاکسازی نام فایل | پسوند تا ۱۰ کاراکتر فقط حروف/عدد/نقطه، ذخیره با نام `uuid4` (جلوگیری از Path Traversal و اجرای کد)، نام اصلی تا ۲۵۵ کاراکتر | `backend/app/routers/requests.py` |
 | دانلود ضمیمه | نیازمند توکن معتبر + چک نقش/مالکیت/مرحله | `backend/app/routers/attachments.py` |

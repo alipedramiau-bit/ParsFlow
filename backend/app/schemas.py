@@ -15,7 +15,7 @@ class UserOut(BaseModel):
     full_name: str
     role: Role
     is_active: bool
-    sections: list[Section] = []
+    sections: list[str] = []  # کلید بخش‌های ثابت + کلید واحدهای سفارشی («unit:{id}»)
     phone: Optional[str] = None
     email: Optional[str] = None
 
@@ -27,7 +27,7 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=2, max_length=120)
     role: str = Field("user", max_length=20)  # user | manager — اعتبارسنجی در روتر
-    sections: list[Section] = []
+    sections: list[str] = []  # کلید بخش‌ها/واحدها — اعتبارسنجی در روتر
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
     email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
 
@@ -36,7 +36,7 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, min_length=2, max_length=120)
     password: Optional[str] = Field(None, min_length=6, max_length=128)
     role: Optional[str] = Field(None, max_length=20)  # user | manager — اعتبارسنجی در روتر
-    sections: Optional[list[Section]] = None
+    sections: Optional[list[str]] = None  # کلید بخش‌ها/واحدها — اعتبارسنجی در روتر
     is_active: Optional[bool] = None
     phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9\- ]{0,20}$")
     email: Optional[str] = Field(None, max_length=120, pattern=r"^(|[^@\s]+@[^@\s]+\.[^@\s]+)$")
@@ -63,6 +63,8 @@ class LogOut(BaseModel):
     id: int
     from_status: Optional[Status] = None
     to_status: Status
+    from_unit_id: Optional[int] = None  # واحد سفارشی مبدأ گذار — بخش ثابت یا بدون واحد None است
+    to_unit_id: Optional[int] = None    # واحد سفارشی مقصد گذار — بخش ثابت یا بدون واحد None است
     action: str
     note: str
     created_at: datetime
@@ -84,6 +86,7 @@ class RequestBrief(BaseModel):
     org_name: str
     priority: Priority
     status: Status
+    stage_unit_id: Optional[int] = None  # واحد سفارشی جاری — وقتی درخواست در مرحله یک واحد سفارشی است
     created_at: datetime
     updated_at: datetime
     creator: Optional[UserOut] = None  # اگر ثبت‌کننده از نسخه‌های قدیمی حذف شده باشد null است — «کاربر حذف‌شده»
@@ -127,6 +130,8 @@ class RequestOut(RequestBrief):
     stage_durations: dict[str, float] = {}
     # نظر کاربر درباره بخش ارجاع‌شده — برای هر مرحله حداکثر یک نظر (ثبت دوباره = ویرایش، لغو = حذف)
     stage_opinions: list["StageOpinionOut"] = []
+    # گزارش/یادداشت اقدام واحدهای سفارشی — معادل ستون‌های گزارش بخش‌های ثابت
+    stage_notes: list["StageNoteOut"] = []
 
 
 # ---------- نظر کاربر درباره بخش ارجاع‌شده ----------
@@ -142,22 +147,58 @@ class StageOpinionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    stage: Section
+    stage: Optional[Section] = None          # بخش ثابت نظر — برای واحد سفارشی None است
+    stage_unit_id: Optional[int] = None      # واحد سفارشی نظر
+    stage_key: Optional[str] = None          # کلید مرحله نظر («sales» یا «unit:{id}»)
     body: str
     created_at: datetime
     updated_at: datetime
     author: Optional[UserOut] = None
 
 
+# ---------- گزارش واحدهای سفارشی ----------
+
+
+class StageNoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stage_unit_id: int
+    body: str
+    created_at: datetime
+    updated_at: datetime
+    author: Optional[UserOut] = None
+
+
+# ---------- واحدهای سفارشی مراحل (تعریف توسط ادمین) ----------
+
+
+class StageUnitIn(BaseModel):
+    """تعریف/ویرایش واحد سفارشی — نام یکتا بین واحدها"""
+
+    name: str = Field(..., min_length=2, max_length=60)
+
+
+class StageUnitOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    key: str  # کلید واحد در کل سامانه — «unit:{id}»
+    created_at: datetime
+    creator: Optional[UserOut] = None
+
+
 # ---------- گروه‌های مراحل (تعریف توسط ادمین) ----------
 
 
 class StageGroupIn(BaseModel):
-    """تعریف/ویرایش گروه مراحل — ترتیب بخش‌های میانی جریان؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند.
+    """تعریف/ویرایش گروه مراحل — ترتیب مراحل جریان به‌صورت کلید رشته‌ای (مقدار بخش ثابت یا
+    «unit:{id}» برای واحد سفارشی)؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند.
     ویرایش «گروه اصلی» فقط مراحل را تغییر می‌دهد و نام آن ثابت می‌ماند (روتر اعمال می‌کند)"""
 
     name: str = Field(..., min_length=2, max_length=120)
-    sections: list[Section] = Field(..., min_length=1, max_length=4)
+    sections: list[str] = Field(..., min_length=1, max_length=12)
 
 
 class StageGroupOut(BaseModel):
@@ -182,32 +223,33 @@ class StageStateSet(BaseModel):
 
 # ---------- ورودی اقدامات هر بخش ----------
 # to_stage: انتخاب آزاد مرحله مقصد توسط کاربرِ همان مرحله — None یعنی مرحله بعدی پیش‌فرض.
-# مقصد می‌تواند چند مرحله جلوتر (پرش) یا هر مرحله قبل‌تر (بازگشت) باشد؛ فقط همان مرحله فعلی مجاز نیست.
+# مقدار کلید رشته‌ای مرحله است (بخش ثابت یا «unit:{id}» برای واحد سفارشی)؛ مقصد می‌تواند چند
+# مرحله جلوتر (پرش) یا هر مرحله قبل‌تر (بازگشت) باشد؛ فقط همان مرحله فعلی مجاز نیست.
 
 
 class SubmitIn(BaseModel):
-    """ارسال درخواست اولیه — پیش‌فرض مقصد: دپارتمان فروش"""
+    """ارسال درخواست اولیه — پیش‌فرض: اولین مرحله گروه مراحل"""
 
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
 
 
 class SalesIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
 
 
 class WarehouseIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
 
 
 class TechnicalIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
 
 
 class FinanceIn(BaseModel):
@@ -215,7 +257,7 @@ class FinanceIn(BaseModel):
 
     approve: bool = True
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
 
 
 class FinalIn(BaseModel):
@@ -223,7 +265,15 @@ class FinalIn(BaseModel):
 
     approve: bool = True
     note: str = Field("", max_length=2000)
-    to_stage: Optional[Section] = None
+    to_stage: Optional[str] = None
+
+
+class UnitActionIn(BaseModel):
+    """اقدام روی مرحله یک واحد سفارشی — تایید با مقصد (پیش‌فرض مرحله بعد جریان) یا رد"""
+
+    approve: bool = True
+    note: str = Field("", max_length=2000)
+    to_stage: Optional[str] = None
 
 
 class RejectIn(BaseModel):
@@ -265,9 +315,10 @@ class UnreadOut(BaseModel):
 
 
 class ScoreCreate(BaseModel):
-    """ثبت/به‌روزرسانی امتیاز کیفیت کار یک مرحله — امتیاز از ۱۰۰"""
+    """ثبت/به‌روزرسانی امتیاز کیفیت کار یک مرحله (۰ تا ۱۰۰) — stage کلید رشته‌ای مرحله است:
+    مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی"""
 
-    stage: Section
+    stage: str = Field(..., min_length=1, max_length=40)
     score: int = Field(..., ge=0, le=100)
     note: str = Field("", max_length=1000)
 
@@ -276,7 +327,7 @@ class ScoreOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    stage: Section
+    stage: str  # کلید رشته‌ای مرحله («sales» یا «unit:{id}») — در روتر از stage_key پر می‌شود
     score: int
     note: str
     created_at: datetime
@@ -289,9 +340,10 @@ class ScoreOut(BaseModel):
 
 class DeadlineSet(BaseModel):
     """تعیین/ویرایش مهلت زمانی یک مرحله بر حسب روز و ساعت — فقط منیجر؛
+    stage کلید رشته‌ای مرحله است (بخش ثابت یا «unit:{id}» برای واحد سفارشی) و
     مجموع روز و ساعت باید بیشتر از صفر باشد"""
 
-    stage: Section
+    stage: str = Field(..., min_length=1, max_length=40)
     days: int = Field(..., ge=0, le=365)
     hours: int = Field(..., ge=0, le=23)
     note: str = Field("", max_length=1000)  # توضیح اختیاری مهلت زمانی
@@ -307,7 +359,9 @@ class DeadlineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    stage: Section
+    stage: Optional[Section] = None      # بخش ثابت مهلت زمانی — برای واحد سفارشی None است
+    stage_unit_id: Optional[int] = None  # واحد سفارشی مهلت زمانی
+    stage_key: Optional[str] = None      # کلید مرحله («sales» یا «unit:{id}»)
     duration_minutes: int
     deadline_at: Optional[datetime] = None  # تایمر مراحل آینده تا ورود درخواست به آن مرحله شروع نشده
     is_started: bool
@@ -366,7 +420,9 @@ class AlarmOut(BaseModel):
     id: int
     rule_id: Optional[int] = None
     request_id: Optional[int] = None
-    stage: Optional[Section] = None
+    stage: Optional[Section] = None      # بخش ثابت مرتبط — برای واحد سفارشی None است
+    stage_unit_id: Optional[int] = None  # واحد سفارشی مرتبط
+    stage_key: Optional[str] = None      # کلید مرحله مرتبط
     title: str
     message: str
     snoozed_until: Optional[datetime] = None

@@ -9,6 +9,7 @@ import {
   hasSection,
 } from '../labels'
 import DeadlineChip from './DeadlineChip'
+import { isUnitKey, unitIdOf, unitName, useUnits } from '../units'
 
 const IN_PROGRESS = ['sales', 'warehouse', 'technical', 'finance', 'final_approval']
 
@@ -25,6 +26,7 @@ const FILTERS = [
 ]
 
 export default function Dashboard({ user, onOpen, onNew }) {
+  const units = useUnits()
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
@@ -49,11 +51,15 @@ export default function Dashboard({ user, onOpen, onNew }) {
 
   const isManager = user.role === 'manager'
   const canCreate = hasSection(user, 'initial')
+  // فیلتر واحدهای سفارشی — منیجر همه واحدها، بقیه واحدهای دسترسی خودشان
+  const myUnitKeys = isManager ? units.map((u) => u.key) : (user.sections || []).filter((s) => isUnitKey(s))
+  const unitFilters = myUnitKeys.map((k) => ({ key: k, label: unitName(units, unitIdOf(k)) }))
 
   const visible = useMemo(() => {
     if (!items) return []
-    if (filter) return items.filter((r) => r.status === filter)
-    return items
+    if (!filter) return items
+    if (isUnitKey(filter)) return items.filter((r) => r.status === 'custom_stage' && r.stage_unit_id === unitIdOf(filter))
+    return items.filter((r) => r.status === filter)
   }, [items, filter])
 
   const stats = useMemo(() => {
@@ -127,6 +133,11 @@ export default function Dashboard({ user, onOpen, onNew }) {
             {f.label}
           </button>
         ))}
+        {unitFilters.map((u) => (
+          <button key={u.key} className={filter === u.key ? 'chip active' : 'chip'} onClick={() => setFilter(u.key)}>
+            {u.label}
+          </button>
+        ))}
       </div>
 
       {visible.length === 0 ? (
@@ -165,7 +176,7 @@ export default function Dashboard({ user, onOpen, onNew }) {
                   </td>
                   <td>
                     <span className="badge" style={{ background: STATUS_COLORS[r.status] }}>
-                      {STATUS_LABELS[r.status]}
+                      {r.status === 'custom_stage' ? unitName(units, r.stage_unit_id) : STATUS_LABELS[r.status]}
                     </span>
                   </td>
                   <td>

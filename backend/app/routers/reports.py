@@ -8,17 +8,17 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import Priority, Role, Section, StageLog, StageScore, Status, User, WorkRequest
-from .requests import SECTION_TO_STATUS
+from ..models import Priority, Role, Section, StageLog, StageScore, StageUnit, Status, User, WorkRequest, parse_stage_key, unit_key
+from .requests import SECTION_TO_STATUS, _log_stage_key
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
-# شش وضعیت چرخه جاری — برای محاسبه توقف هر مرحله و «کندترین درخواست‌ها»
+# وضعیت‌های چرخه جاری — برای محاسبه توقف هر مرحله و «کندترین درخواست‌ها»
 CYCLE_STATUSES = [
     Status.initial,
     Status.sales,
@@ -36,6 +36,7 @@ STATUS_FA = {
     Status.technical: "دپارتمان فنی",
     Status.finance: "دپارتمان مالی",
     Status.final_approval: "تائید نهایی",
+    Status.custom_stage: "در واحد سفارشی",
     Status.completed: "تائید و تکمیل‌شده",
     Status.rejected: "رد شده",
 }
@@ -56,6 +57,30 @@ SECTION_FA = {
 SCORE_STAGES = [Section.initial, Section.sales, Section.warehouse, Section.technical, Section.finance, Section.final]
 
 
+def _unit_names(db: Session) -> dict[int, str]:
+    """نقشه نام واحدهای سفارشی — برای برچسب‌گذاری گزارش‌ها"""
+    return {u.id: u.name for u in db.query(StageUnit).all()}
+
+
+def _stage_label(db: Session, key: str, unit_names: dict[int, str] | None = None) -> str:
+    """برچسب فارسی کلید مرحله — بخش ثابت یا نام واحد سفارشی"""
+    sec, uid = parse_stage_key(key)
+    if sec is not None:
+        return SECTION_FA.get(sec, key)
+    if uid is not None:
+        names = unit_names if unit_names is not None else _unit_names(db)
+        return names.get(uid, "واحد سفارشی")
+    return key
+
+
+def _request_status_label(db: Session, r: WorkRequest, unit_names: dict[int, str] | None = None) -> str:
+    """برچسب وضعیت درخواست — برای واحد سفارشی نام خود واحد نمایش داده می‌شود"""
+    if r.status == Status.custom_stage:
+        names = unit_names if unit_names is not None else _unit_names(db)
+        return f"واحد «{names.get(r.stage_unit_id, 'سفارشی')}»"
+    return STATUS_FA[r.status]
+
+
 def _require_manager(user: User) -> None:
     if user.role != Role.manager:
         raise HTTPException(status_code=403, detail="گزارش امتیاز کیفیت فقط برای منیجر است")
@@ -67,28 +92,36 @@ def _utcnow_naive() -> datetime:
 
 
 def _visible_requests(user: User, db: Session) -> list[WorkRequest]:
-    """همان دامنه دسترسی فهرست درخواست‌ها: منیجر همه، بقیه ساخته‌های خود + صف بخش‌های مجاز؛
+    """همان دامنه دسترسی فهرست درخواست‌ها: منیجر همه، بقیه ساخته‌های خود + صف بخش‌ها/واحدهای مجاز؛
     درخواست‌های حذف‌شده (سطل منیجر) از گزارش‌ها کنار گذاشته می‌شوند."""
     query = db.query(WorkRequest).options(selectinload(WorkRequest.deadlines)).filter(WorkRequest.deleted_at.is_(None))
     if user.role != Role.manager:
         conds = [WorkRequest.created_by == user.id]
-        for sec, st in SECTION_TO_STATUS.items():
-            if user.has_section(sec):
-                conds.append(WorkRequest.status == st)
+        for key in (user.sections or []):
+            # کلید بخش ثابت یا واحد سفارشی → وضعیت متناظر
+            sec, uid = parse_stage_key(key)
+            if sec is not None:
+                st = {Section.sales: Status.sales, Section.warehouse: Status.warehouse, Section.technical: Status.technical, Section.finance: Status.finance}.get(sec)
+                if st is not None:
+                    conds.append(WorkRequest.status == st)
+            elif uid is not None:
+                conds.append(and_(WorkRequest.status == Status.custom_stage, WorkRequest.stage_unit_id == uid))
         query = query.filter(or_(*conds))
     return query.order_by(WorkRequest.id).all()
 
 
 @router.get("/section")
 def section_report(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """گزارش باکس هر بخش — با یک دکمه در داشبورد: درخواست‌هایی که اکنون در صف بخش‌های کاربر
-    هستند (آمده) و درخواست‌هایی که به باکس آمده و به مرحله بعد ارسال شده‌اند؛ منیجر گزارش همه بخش‌ها را می‌بیند"""
+    """گزارش باکس هر مرحله — با یک دکمه در داشبورد: درخواست‌هایی که اکنون در صف بخش/واحد کاربر
+    هستند (آمده) و درخواست‌هایی که به باکس آمده و به مرحله بعد ارسال شده‌اند؛ منیجر گزارش همه
+    بخش‌های ثابت و همه واحدهای سفارشی را می‌بیند"""
+    unit_names = _unit_names(db)
     if user.role == Role.manager:
-        sections = [Section.initial, Section.sales, Section.warehouse, Section.technical, Section.finance, Section.final]
+        keys = [Section.initial.value, Section.sales.value, Section.warehouse.value, Section.technical.value, Section.finance.value, Section.final.value]
+        keys += [unit_key(u.id) for u in db.query(StageUnit).order_by(StageUnit.id).all()]
     else:
-        # sections در دیتابیس به‌صورت رشته ذخیره می‌شود — به Enum تبدیل می‌شود
-        raw = [s for s in (user.sections or []) if s == Section.initial.value or s in SECTION_TO_STATUS]
-        sections = [Section(s) if not isinstance(s, Section) else s for s in raw]
+        # sections در دیتابیس کلید رشته‌ای است — کلید معتبر بخش ثابت یا واحد سفارشی
+        keys = [k for k in (user.sections or []) if (lambda p: p[0] is not None or p[1] is not None)(parse_stage_key(k))]
 
     def mini(r: WorkRequest) -> dict:
         return {
@@ -97,34 +130,45 @@ def section_report(user: User = Depends(get_current_user), db: Session = Depends
             "title": r.title,
             "org_name": r.org_name,
             "status": r.status.value,
-            "status_label": STATUS_FA[r.status],
+            "status_label": _request_status_label(db, r, unit_names),
             "priority": r.priority.value,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "updated_at": r.updated_at.isoformat() if r.updated_at else None,
         }
 
     out = []
-    for sec in sections:
-        st_ = Status.initial if sec == Section.initial else SECTION_TO_STATUS[sec]
-        queue = (
-            db.query(WorkRequest)
-            .filter(WorkRequest.deleted_at.is_(None), WorkRequest.status == st_)
-            .order_by(WorkRequest.updated_at.desc())
-            .all()
-        )
-        sent = (
-            db.query(WorkRequest)
-            .filter(WorkRequest.deleted_at.is_(None), WorkRequest.status != st_)
-            .join(StageLog, StageLog.request_id == WorkRequest.id)
-            .filter(StageLog.to_status == st_)
-            .distinct()
-            .order_by(WorkRequest.updated_at.desc())
-            .all()
-        )
+    for key in keys:
+        sec, uid = parse_stage_key(key)
+        base = db.query(WorkRequest).filter(WorkRequest.deleted_at.is_(None))
+        if sec is not None:
+            st_ = Status.initial if sec == Section.initial else SECTION_TO_STATUS[sec]
+            queue = base.filter(WorkRequest.status == st_).order_by(WorkRequest.updated_at.desc()).all()
+            sent = (
+                base.filter(WorkRequest.status != st_)
+                .join(StageLog, StageLog.request_id == WorkRequest.id)
+                .filter(StageLog.to_status == st_)
+                .distinct()
+                .order_by(WorkRequest.updated_at.desc())
+                .all()
+            )
+        else:
+            queue = (
+                base.filter(WorkRequest.status == Status.custom_stage, WorkRequest.stage_unit_id == uid)
+                .order_by(WorkRequest.updated_at.desc())
+                .all()
+            )
+            sent = (
+                base.filter(or_(WorkRequest.status != Status.custom_stage, WorkRequest.stage_unit_id != uid))
+                .join(StageLog, StageLog.request_id == WorkRequest.id)
+                .filter(StageLog.to_status == Status.custom_stage, StageLog.to_unit_id == uid)
+                .distinct()
+                .order_by(WorkRequest.updated_at.desc())
+                .all()
+            )
         out.append(
             {
-                "section": sec.value,
-                "section_label": SECTION_FA[sec],
+                "section": key,
+                "section_label": _stage_label(db, key, unit_names),
                 "queue": [mini(r) for r in queue],
                 "sent": [mini(r) for r in sent],
             }
@@ -175,7 +219,7 @@ def reports_summary(user: User = Depends(get_current_user), db: Session = Depend
             recent["created"] += 1
         if group:
             last = group[-1]
-            if r.status in CYCLE_STATUSES:
+            if r.status in CYCLE_STATUSES or r.status == Status.custom_stage:
                 stuck.append(
                     {
                         "id": r.id,
@@ -194,19 +238,23 @@ def reports_summary(user: User = Depends(get_current_user), db: Session = Depend
             throughput[lg.action] += 1
             if lg.to_status == Status.rejected and lg.created_at >= cutoff:
                 recent["rejected"] += 1
-        # توقف هر مرحله = فاصله ثبت تا جابه‌جایی بعدی (فقط بازه‌های بسته‌شده)
+        # توقف هر مرحله = فاصله ثبت تا جابه‌جایی بعدی (فقط بازه‌های بسته‌شده) — کلید جریان هر لاگ
         for i, lg in enumerate(group[:-1]):
-            if lg.to_status in CYCLE_STATUSES:
-                dwell[lg.to_status.value].append((group[i + 1].created_at - lg.created_at).total_seconds())
+            key = _log_stage_key(lg, "to")
+            if key is not None:
+                dwell[key].append((group[i + 1].created_at - lg.created_at).total_seconds())
 
     return {
         "total": len(reqs),
         "by_status": {s.value: by_status.get(s, 0) for s in Status},
         "by_priority": {p.value: by_priority.get(p, 0) for p in Priority},
-        "stage_dwell": {s.value: _avg(dwell[s.value]) for s in CYCLE_STATUSES},
+        "stage_dwell": {
+            **{s.value: _avg(dwell[s.value]) for s in CYCLE_STATUSES},
+            **{k: _avg(dwell[k]) for k in sorted(set(dwell) - {s.value for s in CYCLE_STATUSES})},
+        },
         "throughput": {
             a: throughput.get(a, 0)
-            for a in ["create", "submit", "sales", "warehouse", "technical", "finance", "final", "reject"]
+            for a in ["create", "submit", "sales", "warehouse", "technical", "finance", "final", "unit", "reject"]
         },
         "avg_cycle_seconds": _avg(cycle_times),
         "recent_30d": recent,
@@ -220,6 +268,7 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
     reqs = _visible_requests(user, db)
     logs_by_req = _logs_by_request(user, db, reqs)
     now = _utcnow_naive()
+    unit_names = _unit_names(db)
 
     buf = io.StringIO()
     buf.write("\ufeff")  # BOM — اکسل بدون این کاراکتر، فارسی را خراب نمایش می‌دهد
@@ -246,7 +295,7 @@ def export_requests_csv(user: User = Depends(get_current_user), db: Session = De
                 r.id,
                 r.title,
                 r.org_name,
-                STATUS_FA[r.status],
+                _request_status_label(db, r, unit_names),
                 PRIORITY_FA[r.priority],
                 r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",
                 r.updated_at.strftime("%Y-%m-%d %H:%M") if r.updated_at else "",
@@ -295,10 +344,15 @@ def score_analysis(user: User = Depends(get_current_user), db: Session = Depends
     )
     values = [s.score for s in scores]
 
+    # مراحل امتیازخورده به‌ترتیب — بخش‌های ثابت + واحدهای سفارشی حاضر در داده
+    unit_names = _unit_names(db)
+    fixed_keys = [s.value for s in SCORE_STAGES]
+    extra_keys = sorted({s.stage_key for s in scores if s.stage_key and s.stage_key not in fixed_keys})
     by_stage: dict[str, dict] = {}
-    for sec in SCORE_STAGES:
-        group = [s.score for s in scores if s.stage == sec]
-        by_stage[sec.value] = {
+    for key in fixed_keys + extra_keys:
+        group = [s.score for s in scores if s.stage_key == key]
+        by_stage[key] = {
+            "label": _stage_label(db, key, unit_names),
             "count": len(group),
             "avg": _avg(group),
             "min": min(group) if group else None,
@@ -328,7 +382,8 @@ def score_analysis(user: User = Depends(get_current_user), db: Session = Depends
             "request_id": s.request_id,
             "title": s.request.title,
             "org_name": s.request.org_name,
-            "stage": s.stage.value,
+            "stage": s.stage_key,
+            "stage_label": _stage_label(db, s.stage_key, unit_names) if s.stage_key else "—",
             "score": s.score,
             "note": s.note,
             "rater": s.rater.full_name if s.rater else "کاربر حذف‌شده",
@@ -362,6 +417,7 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
         .all()
     )
     now = _utcnow_naive()
+    unit_names = _unit_names(db)
 
     buf = io.StringIO()
     buf.write("\ufeff")  # BOM — اکسل بدون این کاراکتر، فارسی را خراب نمایش می‌دهد
@@ -384,7 +440,7 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
                 s.request_id,
                 s.request.title,
                 s.request.org_name,
-                SECTION_FA.get(s.stage, s.stage.value),
+                _stage_label(db, s.stage_key, unit_names) if s.stage_key else "—",
                 s.score,
                 s.note,
                 s.rater.full_name if s.rater else "کاربر حذف‌شده",
@@ -402,26 +458,41 @@ def export_scores_csv(user: User = Depends(get_current_user), db: Session = Depe
 
 # ---------- خروجی CSV به تفکیک مرحله ----------
 
-# همه مرحله‌های قابل خروجی گرفتن — شش مرحله چرخه + تکمیل‌شده و ردشده
-EXPORT_STAGES = {s.value: s for s in list(Status)}
-
 
 @router.get("/stage.csv")
 def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """خروجی CSV درخواست‌های یک مرحله مشخص (صف همان مرحله) — منیجر همه مراحل،
-    کاربر بخش فقط مراحل بخش‌های مجاز خودش؛ درخواست‌های ساخته خود کاربر همیشه داخل دامنه می‌مانند"""
-    if stage not in EXPORT_STAGES:
+    """خروجی CSV درخواست‌های یک مرحله مشخص (صف همان مرحله) — منیجر همه مراحل و واحدها،
+    کاربر فقط مراحل بخش‌ها/واحدهای مجاز خودش؛ درخواست‌های ساخته خود کاربر همیشه داخل دامنه می‌مانند"""
+    now = _utcnow_naive()
+    unit_names = _unit_names(db)
+    sec, uid = parse_stage_key(stage)
+    if sec is not None:
+        target = {s.value: s for s in list(Status)}.get(stage)
+        if target is None:
+            raise HTTPException(
+                status_code=400,
+                detail="مرحله نامعتبر است — مراحل مجاز: initial، sales، warehouse، technical، finance، final_approval، completed، rejected یا کلید واحد سفارشی (unit:{id})",
+            )
+        if user.role != Role.manager:
+            allowed = {st for sec_, st in SECTION_TO_STATUS.items() if user.has_section(sec_)}
+            if target in SECTION_TO_STATUS.values() and target not in allowed:
+                raise HTTPException(status_code=403, detail="خروجی این مرحله فقط برای بخش مربوط یا منیجر است")
+        reqs = [r for r in _visible_requests(user, db) if r.status == target]
+    elif uid is not None:
+        unit = db.get(StageUnit, uid)
+        if unit is None:
+            raise HTTPException(status_code=400, detail="واحد سفارشی یافت نشد")
+        if user.role != Role.manager and not user.has_stage(unit.key):
+            raise HTTPException(status_code=403, detail="خروجی این مرحله فقط برای کاربران همان واحد یا منیجر است")
+        reqs = [r for r in _visible_requests(user, db) if r.status == Status.custom_stage and r.stage_unit_id == uid]
+        target = Status.custom_stage
+        stage = unit.key  # نام فایل بر مبنای کلید واحد
+    else:
         raise HTTPException(
             status_code=400,
-            detail="مرحله نامعتبر است — مراحل مجاز: initial، sales، warehouse، technical، finance، final_approval، completed، rejected",
+            detail="مرحله نامعتبر است — مراحل مجاز: initial، sales، warehouse، technical، finance، final_approval، completed، rejected یا کلید واحد سفارشی (unit:{id})",
         )
-    target = EXPORT_STAGES[stage]
-    if user.role != Role.manager:
-        allowed = {st for sec, st in SECTION_TO_STATUS.items() if user.has_section(sec)}
-        if target in SECTION_TO_STATUS.values() and target not in allowed:
-            raise HTTPException(status_code=403, detail="خروجی این مرحله فقط برای بخش مربوط یا منیجر است")
-    reqs = [r for r in _visible_requests(user, db) if r.status == target]
-    now = _utcnow_naive()
+
     logs_by_req = _logs_by_request(user, db, reqs)
 
     buf = io.StringIO()
@@ -453,7 +524,7 @@ def export_stage_csv(stage: str, user: User = Depends(get_current_user), db: Ses
             ]
         )
 
-    filename = f"wparsa-stage-{stage}-{now:%Y%m%d}.csv"
+    filename = f"wparsa-stage-{stage.replace(':', '-')}-{now:%Y%m%d}.csv"
     return Response(
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",
