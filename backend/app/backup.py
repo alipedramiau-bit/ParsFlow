@@ -1,19 +1,21 @@
 """پشتیبان‌گیری خودکار دیتابیس — گارانتی «هیچ داده‌ای در ارتقای نسخه از بین نمی‌رود».
 
-سه نقطه پشتیبان‌گیری:
+نقاط پشتیبان‌گیری:
   ۱) استارتاپ سرور، پیش از هر مهاجرت اسکیما (pre-startup) — فراخوانی از lifespan در main.py
   ۲) پیش از هر push گیت (pre-push) — هوک scripts/git-pre-push + اسکریپت scripts/db_backup.py
   ۳) پیش از بازیابی هر پشتیبانی (pre-restore) — هم در روتر ادمین و هم در CLI
+  ۴) روزانه ساعت ۱۶ به وقت تهران (daily) — در پوشه auto_backup کنار پروژه؛ زمان‌بند در
+     scheduler.py با مرجع زمان ntp.time.ir
 
 اسنپ‌شات با API داخلی SQLite گرفته می‌شود تا حتی هنگام اتصال‌های باز سازگار باشد؛
-هرس خودکار نسخه‌های قدیمی هر برچسب جداگانه انجام می‌شود تا پوشه backups بی‌نهایت بزرگ نشود."""
+هرس خودکار نسخه‌های قدیمی هر برچسب جداگانه انجام می‌شود تا پوشه‌های پشتیبان بی‌نهایت بزرگ نشوند."""
 import os
 import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import BACKUP_DIR, DATABASE_URL
+from .config import AUTO_BACKUP_DIR, BACKUP_DIR, DATABASE_URL, KEEP_DAILY
 
 REQUIRED_TABLES = {"users", "work_requests"}
 
@@ -35,32 +37,40 @@ def snapshot_db(dest: Path) -> None:
     dst.close()
 
 
-def _unique_dest(prefix: str, ts: str) -> Path:
+def _unique_dest(base_dir: Path, prefix: str, ts: str) -> Path:
     """اگر دو پشتیبان در یک ثانیه افتاد، پسوند عددی اضافه می‌شود"""
     for suffix in ("", "-1", "-2", "-3"):
-        cand = BACKUP_DIR / (f"{prefix}-{ts}.db" if not suffix else f"{prefix}-{ts}{suffix}.db")
+        cand = base_dir / (f"{prefix}-{ts}.db" if not suffix else f"{prefix}-{ts}{suffix}.db")
         if not cand.exists():
             return cand
     raise RuntimeError("ساخت نام یکتا برای پشتیبان ممکن نشد")
 
 
-def _prune(prefix: str, keep: int) -> None:
+def _prune(base_dir: Path, prefix: str, keep: int) -> None:
     """هرس نسخه‌های قدیمی یک برچسب — جدیدترین keep عدد می‌ماند (نام‌ها مرتب‌زمانی هستند)"""
     if keep <= 0:
         return
-    for old in sorted(BACKUP_DIR.glob(f"{prefix}-*.db"))[:-keep]:
+    for old in sorted(base_dir.glob(f"{prefix}-*.db"))[:-keep]:
         old.unlink(missing_ok=True)
 
 
-def auto_backup(prefix: str, keep: int = 10) -> Path | None:
-    """پشتیبان خودکار با برچسب داده‌شده — بدون دیتابیس موجود None برمی‌گرداند"""
+def auto_backup(prefix: str, keep: int = 10, dest_dir: Path = BACKUP_DIR) -> Path | None:
+    """پشتیبان خودکار با برچسب داده‌شده در پوشه داده‌شده — بدون دیتابیس موجود None"""
     db = _db_path()
     if db is None or not db.exists():
         return None
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    dest = _unique_dest(prefix, ts)
+    dest = _unique_dest(dest_dir, prefix, ts)
     snapshot_db(dest)
-    _prune(prefix, keep)
+    _prune(dest_dir, prefix, keep)
+    return dest
+
+
+def run_daily_backup() -> Path | None:
+    """پشتیبان خودکار روزانه (زمان‌بند ساعت ۱۶ تهران) در پوشه auto_backup — ۳۰ نسخه آخر می‌ماند"""
+    dest = auto_backup("daily", keep=KEEP_DAILY, dest_dir=AUTO_BACKUP_DIR)
+    if dest:
+        validate_db_file(dest)
     return dest
 
 
@@ -79,10 +89,10 @@ def validate_db_file(path: Path) -> None:
         raise ValueError("دیتابیس معتبر نیست — جدول‌های اصلی سامانه ناقص است")
 
 
-def list_backups() -> list[dict]:
-    """فهرست همه پشتیبان‌های .db (بدون فایل‌های موقت نقطه‌دار) — جدیدترین اول"""
+def list_backups(base_dir: Path = BACKUP_DIR) -> list[dict]:
+    """فهرست همه پشتیبان‌های .db پوشه داده‌شده (بدون فایل‌های موقت نقطه‌دار) — جدیدترین اول"""
     out = []
-    for p in sorted(BACKUP_DIR.glob("*.db"), reverse=True):
+    for p in sorted(base_dir.glob("*.db"), reverse=True):
         if p.name.startswith("."):
             continue
         out.append({"name": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime})

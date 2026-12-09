@@ -2,9 +2,11 @@
 """CLI پشتیبان‌گیری/بازیابی دیتابیس WPARSA — برای هوک pre-push گیت و کار دستی.
 
 استفاده:
-  python3 scripts/db_backup.py backup        پشتیبان دستی (برچسب manual)
+  python3 scripts/db_backup.py backup        پشتیبان دستی (برچسب manual — پوشه backups/)
   python3 scripts/db_backup.py prepush       پشتیبان پیش از push (هوک گیت — برچسب pre-push)
-  python3 scripts/db_backup.py list          فهرست پشتیبان‌ها با اندازه و تاریخ
+  python3 scripts/db_backup.py daily         پشتیبان روزانه (برچسب daily — پوشه auto_backup/)
+                                             همان کاری که زمان‌بند ساعت ۱۶ سرور می‌کند؛ برای cron جایگزین
+  python3 scripts/db_backup.py list          فهرست پشتیبان‌ها با اندازه و تاریخ (هر دو پوشه)
   python3 scripts/db_backup.py stats         شمارش رکوردهای دیتابیس فعلی
   python3 scripts/db_backup.py restore NAME  بازیابی پشتیبان NAME از پوشه backups/
                                              (خودش پیش از بازیابی از وضعیت فعلی پشتیبان می‌گیرد)
@@ -16,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.backup import auto_backup, list_backups, restore_backup_file, validate_db_file  # noqa: E402
-from app.config import DATABASE_URL  # noqa: E402
+from app.backup import auto_backup, list_backups, restore_backup_file, run_daily_backup, validate_db_file  # noqa: E402
+from app.config import AUTO_BACKUP_DIR, BACKUP_DIR, DATABASE_URL  # noqa: E402
 
 
 def _conn():
@@ -55,15 +57,29 @@ def main() -> int:
         validate_db_file(bak)
         print(f"پشتیبان گرفته شد: {bak.name} ({bak.stat().st_size // 1024} کیلوبایت)")
         return 0
-    if cmd == "list":
-        rows = list_backups()
-        if not rows:
-            print("هنوز پشتیبانی وجود ندارد")
+    if cmd == "daily":
+        bak = run_daily_backup()
+        if bak is None:
+            print("دیتابیسی برای پشتیبان‌گیری یافت نشد (اولین اجرا؟)")
             return 0
+        print(f"پشتیبان روزانه: {bak.name} ({bak.stat().st_size // 1024} کیلوبایت — پوشه {AUTO_BACKUP_DIR})")
+        return 0
+    if cmd == "list":
         from datetime import datetime
-        for r in rows:
-            when = datetime.fromtimestamp(r["mtime"]).strftime("%Y-%m-%d %H:%M:%S")
-            print(f"  {r['name']}  ({r['size'] // 1024} کیلوبایت — {when})")
+
+        def show(title, base_dir):
+            rows = list_backups(base_dir)
+            print(title)
+            if not rows:
+                print("  (خالی)")
+                return
+            for r in rows:
+                when = datetime.fromtimestamp(r["mtime"]).strftime("%Y-%m-%d %H:%M:%S")
+                print(f"  {r['name']}  ({r['size'] // 1024} کیلوبایت — {when})")
+
+        show(f"پشتیبان‌های خودکار ایمنی — {BACKUP_DIR}:", BACKUP_DIR)
+        print()
+        show(f"پشتیبان‌های روزانه ساعت ۱۶ — {AUTO_BACKUP_DIR}:", AUTO_BACKUP_DIR)
         return 0
     if cmd == "stats":
         return cmd_stats()

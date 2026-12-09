@@ -1,4 +1,5 @@
 """نقطه ورود سامانه WPARSA — بک‌اند FastAPI"""
+import asyncio
 import enum
 from contextlib import asynccontextmanager
 
@@ -10,6 +11,7 @@ from sqlalchemy.schema import CreateColumn
 from . import config
 from .auth import hash_password
 from .backup import auto_backup
+from .scheduler import daily_backup_loop
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_alarm_rule, seed_demo_messages, seed_demo_requests
 from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
@@ -223,7 +225,15 @@ async def lifespan(app: FastAPI):
             print("گروه اصلی مراحل ساخته شد — فروش → انبار → فنی → مالی (گروه پیش‌فرض سیستم؛ مراحلش توسط ادمین قابل ویرایش است)")
     finally:
         db.close()
+    # زمان‌بند پشتیبان روزانه — هر روز ساعت ۱۶ تهران با مرجع زمان ntp.time.ir، در پوشه auto_backup
+    scheduler_task = asyncio.create_task(daily_backup_loop())
     yield
+    # توقف سرور — لغو تمیز زمان‌بند
+    scheduler_task.cancel()
+    try:
+        await scheduler_task
+    except asyncio.CancelledError:
+        pass
 
 
 app = FastAPI(

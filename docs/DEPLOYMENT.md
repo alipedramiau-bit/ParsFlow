@@ -139,6 +139,25 @@ sudo systemctl restart wparsa
 - مهاجرت‌های اسکیما افزاینده و حفظ‌داده‌اند — ستون‌ها و جدول‌های جدید نسخه بعدی ساخته می‌شوند و داده قدیمی کامل انتقال می‌یابد.
 - ابزار دستی: `python3 scripts/db_backup.py backup | list | stats | restore <name>` — بازیابی پیش از جایگزینی از وضعیت فعلی پشتیبان می‌گیرد؛ پس از بازیابی سرور را ری‌استارت کنید. پشتیبان کامل شامل ضمیمه‌ها (ZIP) هم از پنل ادمین قابل دانلود است.
 
+### پشتیبان روزانه ساعت ۱۶ و ساعت مرجع ntp.time.ir
+
+زمان‌بند درون‌برنامه‌ای سرور (بدون تنظیم اضافه) هر روز **ساعت ۱۶ به وقت تهران** از دیتابیس پشتیبان می‌گیرد و در پوشه `auto_backup/` کنار پروژه ذخیره می‌کند (۳۰ نسخه آخر نگه داشته می‌شود). مرجع زمان زمان‌بند سرور SNTP **ntp.time.ir** است: پیش از هر محاسبه اختلاف ساعت سیستم با آن گرفته و لحظه اجرا با زمان درست محاسبه می‌شود؛ اگر NTP در دسترس نبود، ساعت سیستم ملاک می‌ماند و پشتیبان متوقف نمی‌شود.
+
+برای همگام‌سازی خودِ ساعت سرور با ntp.time.ir (پیشنهادی — یک‌بار):
+
+```bash
+# systemd-timesyncd
+sudo timedatectl set-ntp true
+sudo sed -i 's/^#\?NTP=.*/NTP=ntp.time.ir/' /etc/systemd/timesyncd.conf
+sudo systemctl restart systemd-timesyncd
+
+# یا chrony
+echo 'server ntp.time.ir iburst' | sudo tee -a /etc/chrony/chrony.conf
+sudo systemctl restart chrony
+```
+
+تنظیمات محیطی اختیاری: `WPARSA_BACKUP_HOUR` (پیش‌فرض ۱۶)، `WPARSA_AUTOBACKUP` (پیش‌فرض `<پروژه>/auto_backup`)، `WPARSA_NTP` (پیش‌فرض ntp.time.ir)، `WPARSA_KEEP_DAILY` (پیش‌فرض ۳۰). اجرای دستی/کرون جایگزین: `python3 scripts/db_backup.py daily`.
+
 تغییر ساختار دیتابیس در نسخه‌های آینده در `CHANGELOG.md` اعلام می‌شود. برای ارتقا از ۱٫۰ به ۱٫۱ حتماً «نکته ارتقا» در بخش حالت تولید را ببینید (ساخت مجدد دیتابیس لازم است).
 
 ## عیب‌یابی سریع

@@ -11,6 +11,17 @@ APP_VERSION = "1.14.0"
 BACKUP_DIR = BASE_DIR / "backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
+# پوشه پشتیبان‌های خودکار روزانه (ساعت ۱۶ تهران) — کنار ریشه پروژه تا دید راحت باشد
+AUTO_BACKUP_DIR = Path(os.getenv("WPARSA_AUTOBACKUP", str(BASE_DIR.parent / "auto_backup")))
+AUTO_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+
+# ساعت اجرای پشتیبان روزانه به وقت تهران + تعداد نسخه‌های روزانه که نگه داشته می‌شود
+DAILY_BACKUP_HOUR = int(os.getenv("WPARSA_BACKUP_HOUR", "16"))
+KEEP_DAILY = int(os.getenv("WPARSA_KEEP_DAILY", "30"))
+
+# سرور زمان مرجع (SNTP، پورت ۱۲۳) — زمان‌بند پشتیبان روزانه اختلاف ساعت سیستم را با آن تصحیح می‌کند
+NTP_SERVER = os.getenv("WPARSA_NTP", "ntp.time.ir")
+
 # کلید امضای JWT — در محیط واقعی از متغیر محیطی تنظیم شود
 SECRET_KEY = os.getenv("WPARSA_SECRET", "wparsa-dev-secret-change-in-production")
 ALGORITHM = "HS256"
