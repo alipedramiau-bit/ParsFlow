@@ -628,10 +628,10 @@ export default function RequestDetail({ user, id, onBack }) {
 
       {/* ضمیمه‌ها */}
       <div className="card">
-        <h2>ضمیمه‌ها ({req.attachments.length.toLocaleString('fa-IR')})</h2>
-        {req.attachments.length === 0 && <p className="muted">ضمیمه‌ای وجود ندارد.</p>}
+        <h2>ضمیمه‌ها ({(req.attachments || []).length.toLocaleString('fa-IR')})</h2>
+        {(req.attachments || []).length === 0 && <p className="muted">ضمیمه‌ای وجود ندارد.</p>}
         <ul className="attlist">
-          {req.attachments.map((a) => (
+          {(req.attachments || []).map((a) => (
             <li key={a.id}>
               <span className="attname">📎 {a.original_name}</span>
               <span className="muted">{fmtSize(a.size)}</span>

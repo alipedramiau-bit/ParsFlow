@@ -13,6 +13,7 @@ import StageGroups from './components/StageGroups'
 import ReportsPage from './components/ReportsPage'
 import MessagesPage from './components/MessagesPage'
 import TrashPage from './components/TrashPage'
+import ErrorBoundary from './components/ErrorBoundary'
 
 // طول نشست هر کاربر: پس از این مهلت خروج خودکار انجام می‌شود (بک‌اند هم توکن را منقضی می‌کند)
 const SESSION_MINUTES = 15
@@ -249,7 +250,10 @@ export default function App() {
           </button>
         </div>
       </header>
-      <main className="content">{page}</main>
+      {/* مرز خطا با کلید نام نما — کرش رندر هر صفحه فقط همان بخش را می‌گیرد، نه کل سامانه را */}
+      <main className="content">
+        <ErrorBoundary key={view.name + (view.id || '')}>{page}</ErrorBoundary>
+      </main>
       {/* تغییر رمز عبور توسط خود کاربر — هر نقشی */}
       {pwOpen && <ChangePasswordModal onClose={() => setPwOpen(false)} />}
       {/* مودال آلارم فعال — در لحظه ورود و سپس طبق بازه تعریف‌شده در قاعده ادمین روی صفحه می‌آید */}

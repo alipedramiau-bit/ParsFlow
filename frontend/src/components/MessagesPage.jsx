@@ -9,6 +9,8 @@ const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)).t
 /** یک ردیف خلاصه پیام در صندوق دریافت/ارسال — پیام دریافتی دکمه «پاسخ» دارد */
 function MessageRow({ m, outgoing, onOpen, onReply, units }) {
   const other = outgoing ? m.recipient : m.sender
+  const body = m.body || ''
+  const atts = m.attachments || []
   return (
     <div
       className={`msgrow ${!outgoing && !m.is_read ? 'unread' : ''}`}
@@ -42,10 +44,10 @@ function MessageRow({ m, outgoing, onOpen, onReply, units }) {
         )}
       </div>
       <div className="strong">{m.subject || '(بدون موضوع)'}</div>
-      <div className="muted msgsnippet">{m.body.length > 90 ? m.body.slice(0, 90) + '…' : m.body}</div>
-      {m.attachments.length > 0 && (
+      <div className="muted msgsnippet">{body.length > 90 ? body.slice(0, 90) + '…' : body}</div>
+      {atts.length > 0 && (
         <div className="muted small">
-          📎 {m.attachments.length.toLocaleString('fa-IR')} فایل ضمیمه
+          📎 {atts.length.toLocaleString('fa-IR')} فایل ضمیمه
         </div>
       )}
     </div>
@@ -74,11 +76,11 @@ function MessageDetail({ d, me, onBack, onReply }) {
       </div>
       <h2 className="msgsubject">{d.subject || '(بدون موضوع)'}</h2>
       <p className="msgbody">{d.body}</p>
-      {d.attachments.length > 0 && (
+      {(d.attachments || []).length > 0 && (
         <div className="attachbox">
           <label>فایل‌های ضمیمه:</label>
           <div className="attachrow">
-            {d.attachments.map((a) => (
+            {(d.attachments || []).map((a) => (
               <button key={a.id} className="btn small ghost" onClick={() => downloadAttachment(a)} title={fmtSize(a.size)}>
                 📎 {a.original_name}
               </button>
@@ -101,7 +103,7 @@ function MessageDetail({ d, me, onBack, onReply }) {
 }
 
 /** فرم ارسال پیام جدید با ضمیمه */
-function Compose({ me, contacts, form, setForm, files, setFiles, busy, onSubmit, onCancel }) {
+function Compose({ me, contacts, units, form, setForm, files, setFiles, busy, onSubmit, onCancel }) {
   const others = (contacts || []).filter((c) => c.id !== me.id)
   return (
     <form className="card form" onSubmit={onSubmit}>
@@ -113,7 +115,7 @@ function Compose({ me, contacts, form, setForm, files, setFiles, busy, onSubmit,
             <option value="">— انتخاب کاربر —</option>
             {others.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.full_name} {c.role === 'manager' ? '(منیجر)' : c.sections.length ? `(${c.sections.map((s) => stageShort(units, s)).join('، ')})` : ''}
+                {c.full_name} {c.role === 'manager' ? '(منیجر)' : (c.sections || []).length ? `(${(c.sections || []).map((s) => stageShort(units, s)).join('، ')})` : ''}
               </option>
             ))}
           </select>
@@ -210,7 +212,7 @@ export default function MessagesPage({ user, onRead }) {
     }
     setForm({
       recipient_id: String(d.sender.id),
-      subject: d.subject.startsWith('پاسخ:') ? d.subject : `پاسخ: ${d.subject || 'پیام'}`,
+      subject: (d.subject || '').startsWith('پاسخ:') ? d.subject : `پاسخ: ${d.subject || 'پیام'}`,
       body: '',
     })
     setFiles([])
@@ -283,6 +285,7 @@ export default function MessagesPage({ user, onRead }) {
             <Compose
               me={user}
               contacts={contacts}
+              units={units}
               form={form}
               setForm={setForm}
               files={files}
