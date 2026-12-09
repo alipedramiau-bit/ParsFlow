@@ -9,6 +9,7 @@ from sqlalchemy.schema import CreateColumn
 
 from . import config
 from .auth import hash_password
+from .backup import auto_backup
 from .database import Base, SessionLocal, engine
 from .demo_data import seed_demo_alarm_rule, seed_demo_messages, seed_demo_requests
 from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
@@ -173,6 +174,11 @@ def _backfill_request_codes() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # پشتیبان خودکار پیش از هر استارتاپ و مهاجرت اسکیما — ارتقای نسخه هرگز داده از دست نمی‌دهد؛
+    # اگر مهاجرت وسط راه خراب شود، وضعیت پیش از مهاجرت در backups/pre-startup-*.db محفوظ است
+    bak = auto_backup("pre-startup")
+    if bak:
+        print(f"پشتیبان خودکار پیش از استارتاپ/مهاجرت: {bak.name}")
     Base.metadata.create_all(bind=engine)
     # بازسازی جدول‌های قدیمی باید پیش از مهاجرت افزاینده انجام شود تا ستون‌های جدید (مثل
     # stage_unit_id خالی) به جدول‌های قدیمی اضافه نشوند و بازسازی با داده کامل اجرا شود

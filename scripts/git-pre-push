@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# هوک pre-push گیت WPARSA — پیش از هر push یک پشتیبان خودکار از دیتابیس گرفته می‌شود
+# تا هیچ ارتقای نسخه بدون نسخه پشتیبان انجام نشود. نصب: bash scripts/install_hooks.sh
+repo="$(git rev-parse --show-toplevel)"
+out="$(python3 "$repo/scripts/db_backup.py" prepush 2>&1)"
+status=$?
+if [ $status -eq 0 ]; then
+  echo "$out"
+else
+  # پشتیبان‌گیری ناموفق — push متوقف نمی‌شود ولی هشدار روشن داده می‌شود
+  echo "⚠️  پشتیبان‌گیری پیش از push ناموفق بود:" >&2
+  echo "$out" >&2
+fi
+exit 0
