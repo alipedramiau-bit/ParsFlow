@@ -55,10 +55,13 @@ def _prune(base_dir: Path, prefix: str, keep: int) -> None:
 
 
 def auto_backup(prefix: str, keep: int = 10, dest_dir: Path = BACKUP_DIR) -> Path | None:
-    """پشتیبان خودکار با برچسب داده‌شده در پوشه داده‌شده — بدون دیتابیس موجود None"""
+    """پشتیبان خودکار با برچسب داده‌شده در پوشه داده‌شده — بدون دیتابیس موجود None
+    پیش از نوشتن، وجود پوشه مقصد تضمین می‌شود: اگر فولدر پاک شده باشد (حتی حین کار
+    سرور، پیش از بک‌آپ روزانه ۱۶:۰۰) خودکار دوباره ساخته می‌شود — نه خطا، نه از دست رفتن بک‌آپ"""
     db = _db_path()
     if db is None or not db.exists():
         return None
+    dest_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     dest = _unique_dest(dest_dir, prefix, ts)
     snapshot_db(dest)
