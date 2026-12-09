@@ -60,6 +60,10 @@ export default function RequestDetail({ user, id, onBack }) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // ناوبری نوار مراحل — دکمه‌های «قبلی/بعدی» زیر هر واحد، واحد مقصد را هایلایت و به دید می‌آورند
+  const [focusIdx, setFocusIdx] = useState(-1)
+  const stepRefs = useRef([])
+
   // امتیاز کیفیت مراحل (فقط منیجر)
   const [scores, setScores] = useState([])
   const [scoreDrafts, setScoreDrafts] = useState({})
@@ -188,6 +192,15 @@ export default function RequestDetail({ user, id, onBack }) {
     const k = logKey(l, 'to')
     if (k && stageEnter[k] === undefined) stageEnter[k] = l.created_at
   })
+
+  // پرش به واحد قبل/بعد در نوار مراحل — واحد مقصد هایلایت و به مرکز دید اسکرول می‌شود
+  const gotoStep = (j) => {
+    if (j < 0 || j >= flowKeys.length) return
+    setFocusIdx(j)
+    requestAnimationFrame(() => {
+      stepRefs.current[j]?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+    })
+  }
 
   async function run(url, body, successMsg) {
     setBusy(true)
@@ -488,7 +501,11 @@ export default function RequestDetail({ user, id, onBack }) {
             const dl = deadlines.find((x) => x.stage_key === (s === 'final_approval' ? 'final' : s))
             const dur = durations[s]
             return (
-              <div key={s} className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''}`}>
+              <div
+                key={s}
+                ref={(el) => (stepRefs.current[i] = el)}
+                className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''} ${focusIdx === i ? 'focused' : ''}`}
+              >
                 <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
                 <div className="steplabel">{flowShort(units, s)}</div>
                 <div className="steptime">
@@ -503,6 +520,26 @@ export default function RequestDetail({ user, id, onBack }) {
                 {dur !== undefined && (
                   <div className="stepdur">{i === stageIdx ? `⏱ اجرا تاکنون: ${fmtElapsed(dur)}` : `⏱ اجرا و تکمیل: ${fmtElapsed(dur)}`}</div>
                 )}
+                <div className="stepnav">
+                  <button
+                    type="button"
+                    className="stepbtn"
+                    disabled={i === 0}
+                    onClick={() => gotoStep(i - 1)}
+                    aria-label={i > 0 ? `واحد قبلی: ${flowShort(units, flowKeys[i - 1])}` : 'واحد قبلی وجود ندارد'}
+                  >
+                    قبلی
+                  </button>
+                  <button
+                    type="button"
+                    className="stepbtn"
+                    disabled={i === flowKeys.length - 1}
+                    onClick={() => gotoStep(i + 1)}
+                    aria-label={i < flowKeys.length - 1 ? `واحد بعدی: ${flowShort(units, flowKeys[i + 1])}` : 'واحد بعدی وجود ندارد'}
+                  >
+                    بعدی
+                  </button>
+                </div>
                 <div className="connector" />
               </div>
             )

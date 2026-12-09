@@ -809,6 +809,47 @@ table.grid tbody tr:hover {
   background: var(--success);
 }
 
+/* دکمه‌های قبلی/بعدی زیر هر واحد نوار مراحل — پرش به واحد مجاور با هایلایت و اسکرول نرم */
+.stepnav {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 7px;
+  position: relative;
+  z-index: 2;
+}
+
+.stepbtn {
+  font-family: inherit;
+  font-size: 0.66rem;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: var(--primary);
+  cursor: pointer;
+  line-height: 1.6;
+}
+
+.stepbtn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: #eff6ff;
+}
+
+.stepbtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.step.focused .dot {
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.28);
+}
+
+.step.focused .steplabel {
+  color: var(--primary);
+  font-weight: 700;
+}
+
 /* ---------- جزئیات درخواست ---------- */
 .infogrid {
   display: grid;
