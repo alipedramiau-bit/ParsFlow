@@ -1,0 +1,16 @@
+# خارج از ایمیج — بیلد فرانت داخل خود ایمیج انجام می‌شود و داده‌ها از volume می‌آیند
+.git
+.gitignore
+**/node_modules
+**/__pycache__
+**/*.pyc
+frontend/dist
+frontend/node_modules
+backend/wparsa.db
+backend/backups
+backend/uploads
+backend/test*.db
+auto_backup
+docs
+*.md
+!README.md

@@ -220,7 +220,7 @@ async def lifespan(app: FastAPI):
             db.add(grp)
             db.flush()
             for pos, sec in enumerate((Section.sales, Section.warehouse, Section.technical, Section.finance)):
-                db.add(StageGroupItem(group_id=grp.id, section=sec, position=pos))
+                db.add(StageGroupItem(group_id=grp.id, stage_key=sec.value, position=pos))
             db.commit()
             print("گروه اصلی مراحل ساخته شد — فروش → انبار → فنی → مالی (گروه پیش‌فرض سیستم؛ مراحلش توسط ادمین قابل ویرایش است)")
     finally:

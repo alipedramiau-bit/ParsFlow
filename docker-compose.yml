@@ -1,0 +1,36 @@
+# وپارسا روی داکر — ایمیج wparsa_i1، کانتینر wparsa_c1، شبکه net22 با IP ثابت 172.20.22.2
+# اجرا:  docker compose up -d --build     (از ریشه پروژه)
+# مرجع: docs/DOCKER.md
+services:
+  wparsa:
+    image: wparsa_i1
+    container_name: wparsa_c1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Tehran
+      WPARSA_DB: sqlite:////data/wparsa.db
+      WPARSA_UPLOADS: /data/uploads
+      WPARSA_BACKUPS: /data/backups
+      WPARSA_AUTOBACKUP: /data/auto_backup
+    volumes:
+      - wparsa_data:/data
+    ports:
+      - "8003:8003"
+    networks:
+      net22:
+        ipv4_address: 172.20.22.2
+
+networks:
+  net22:
+    name: net22
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.22.0/24
+          gateway: 172.20.22.1   # گیت‌وی باید داخل ساب‌نت باشد — 172.20.20.1 در ساب‌نت دیگری است و داکر آن را نمی‌پذیرد
+
+volumes:
+  wparsa_data:
