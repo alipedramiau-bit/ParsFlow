@@ -62,3 +62,18 @@ docker compose up -d --build                         # ارتقا: بیلد دو
 
 پشتیبان pre-push گیت هم مثل قبل از داخل مخزن کار می‌کند (هوک روی ماشین توسعه اجرا می‌شود،
 نه داخل کانتینر).
+
+## بررسی سریع زمان و شبکه کانتینر
+
+زمان لینوکس داخل کانتینر به وقت ایران (Asia/Tehran، ‎+03:30، بدون ساعت تابستانی) تنظیم شده است —
+هم با `TZ` در Dockerfile و compose، هم با نصب tzdata و پیوند `/etc/localtime`. برای کنترل پس از اجرا:
+
+```bash
+docker exec wparsa_c1 date                                    # باید تاریخ/ساعت ایران (IRST +0330) نشان دهد
+docker exec wparsa_c1 cat /etc/timezone                       # Asia/Tehran
+docker network inspect net22 --format '{{(index .IPAM.Config 0).Gateway}}'   # 172.20.22.1
+docker inspect wparsa_c1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'  # 172.20.22.2
+```
+
+زمان‌بند پشتیبان روزانه (ساعت ۱۶ تهران) با مرجع SNTP (ntp.time.ir) کار می‌کند؛ در لاگ استارت
+خط «پشتیبان روزانه بعدی ساعت 16 تهران» درست بودن زمان را هم تأیید می‌کند.
