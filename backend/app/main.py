@@ -40,7 +40,7 @@ def _ensure_schema_is_current() -> None:
         if cols and ("role" not in cols or "sections" not in cols):
             raise RuntimeError(
                 "\n" + "=" * 70 +
-                "\n❌ دیتابیس شما از نسخه قدیمی ۱٫۰ وپارساست و با نسخه‌های بعدی ناسازگار است."
+                "\n❌ دیتابیس شما از نسخه قدیمی ۱٫۰ پارس‌فلو است و با نسخه‌های بعدی ناسازگار است."
                 "\n   ساختار جدول‌ها در نسخه ۱٫۱ تغییر کرده (بخش‌ها + سیستم منیجر)."
                 "\n✅ راه‌حل: فایل دیتابیس قدیمی را حذف و سرور را دوباره اجرا کنید تا با ساختار جدید ساخته شود:"
                 "\n       rm backend/wparsa.db        (از ریشه پروژه)"
@@ -237,7 +237,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="WPARSA | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
+    title="ParsFlow | سامانه مدیریت چرخه کار پروژه‌های زیرساختی",
     version=config.APP_VERSION,
     lifespan=lifespan,
 )

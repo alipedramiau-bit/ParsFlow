@@ -17,7 +17,7 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     // ردپای خطا در کنسول برای اشکال‌زدایی — نمایش به کاربر با کارت پایین
-    console.error('خطای رندر در وپارسا:', error, info && info.componentStack)
+    console.error('خطای رندر در پارس‌فلو:', error, info && info.componentStack)
   }
 
   render() {

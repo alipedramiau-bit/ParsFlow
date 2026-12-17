@@ -187,9 +187,9 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo">و</span>
+          <span className="logo">پ</span>
           <div className="brandtext">
-            <strong>وپارسا</strong>
+            <strong>پارس‌فلو</strong>
             <small>مدیریت چرخه کار پروژه‌های زیرساختی</small>
           </div>
         </div>

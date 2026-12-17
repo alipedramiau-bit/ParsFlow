@@ -1,4 +1,4 @@
-# وپارسا روی داکر — ایمیج wparsa_i1، کانتینر wparsa_c1، شبکه net22 با IP ثابت 172.20.22.2
+# پارس‌فلو روی داکر — ایمیج wparsa_i1، کانتینر wparsa_c1، شبکه net22 با IP ثابت 172.20.22.2
 # اجرا:  docker compose up -d --build     (از ریشه پروژه)
 # مرجع: docs/DOCKER.md
 services:

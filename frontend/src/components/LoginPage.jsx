@@ -28,8 +28,8 @@ export default function LoginPage({ onLogin, notice }) {
   return (
     <div className="loginwrap">
       <div className="loginhero">
-        <div className="logomark">و</div>
-        <h1>وپارسا</h1>
+        <div className="logomark">پ</div>
+        <h1>پارس‌فلو</h1>
         <p>سامانه مدیریت چرخه کار پروژه‌های زیرساختی</p>
         <ul className="flowchips">
           <li>۱. درخواست اولیه</li>
