@@ -18,7 +18,7 @@ services:
     volumes:
       - wparsa_data:/data
     ports:
-      - "8003:8003"
+      - "8004:8004"
     networks:
       net22:
         ipv4_address: 172.20.22.2
