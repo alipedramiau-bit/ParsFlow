@@ -21,6 +21,7 @@ from .demo_data import (
     seed_demo_requests,
 )
 from .demo_stage_requests import seed_demo_project_stage_requests
+from .demo_tree_workflow import seed_demo_tree_workflow
 from .models import (
     AlarmRule,
     Message,
@@ -305,6 +306,11 @@ async def lifespan(app: FastAPI):
             db.commit()
             _backfill_request_codes()
             print(f"{active_stage_requests} درخواست نمایشی فعال برای مراحل ماتریس ساخته شد")
+        tree_requests = seed_demo_tree_workflow(db)
+        if tree_requests:
+            db.commit()
+            _backfill_request_codes()
+            print(f"{tree_requests} درخواست نمونه چرخه درختی (جریان موازی) ساخته شد — گروه «فرآیند نمونه درختی پارس‌فلو»")
         # مهاجرت درختی نسخه ۱٫۱۷ بعد از همه seedها — گروه‌های خطی قدیمی/نمونه زنجیره می‌شوند
         # و هر درخواست در جریانِ فاقد شاخه، یک شاخه فعال روی مرحله جاری می‌گیرد
         _backfill_group_tree()
