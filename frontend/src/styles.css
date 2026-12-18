@@ -1,13 +1,13 @@
 /* ============ پارس‌فلو — استایل سراسری ============ */
 :root {
-  --primary: #2563eb;
-  --primary-dark: #1d4ed8;
-  --bg: #eef2f7;
+  --primary: #102968;
+  --primary-dark: #0a1c4b;
+  --bg: #f3f5f9;
   --card: #ffffff;
-  --border: #e2e8f0;
-  --text: #0f172a;
+  --border: #dce2ed;
+  --text: #17233f;
   --muted: #64748b;
-  --danger: #dc2626;
+  --danger: #c8102e;
   --warn: #d97706;
   --success: #16a34a;
   --radius: 14px;
@@ -76,7 +76,7 @@ body {
 
 /* ---------- نوار بالا ---------- */
 .topbar {
-  background: #0b1220;
+  background: #102968;
   color: #fff;
   display: flex;
   align-items: center;
@@ -98,7 +98,7 @@ body {
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--primary), #7c3aed);
+  background: #fff;
   display: grid;
   place-items: center;
   font-size: 1.3rem;
@@ -155,7 +155,7 @@ body {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: linear-gradient(135deg, #102968, #c8102e);
   display: grid;
   place-items: center;
   font-weight: 800;
@@ -432,7 +432,7 @@ table.grid tbody tr {
 }
 
 table.grid tbody tr:hover {
-  background: #f1f5ff;
+  background: #f0f2f7;
 }
 
 .badge {
@@ -593,7 +593,7 @@ table.grid tbody tr:hover {
 }
 
 .loginhero {
-  background: linear-gradient(160deg, #0b1220 0%, #1e3a8a 60%, #4338ca 100%);
+  background: #fff;
   color: #fff;
   display: flex;
   flex-direction: column;
@@ -609,7 +609,7 @@ table.grid tbody tr:hover {
 }
 
 .loginhero p {
-  color: #c7d2fe;
+  color: #52617d;
   font-size: 1.02rem;
   margin: 0 0 26px;
 }
@@ -618,7 +618,7 @@ table.grid tbody tr:hover {
   width: 84px;
   height: 84px;
   border-radius: 24px;
-  background: linear-gradient(135deg, var(--primary), #7c3aed);
+  background: #fff;
   display: grid;
   place-items: center;
   font-size: 2.4rem;
@@ -833,7 +833,7 @@ table.grid tbody tr:hover {
 
 .stepbtn:hover:not(:disabled) {
   border-color: var(--primary);
-  background: #eff6ff;
+  background: #eef1f7;
 }
 
 .stepbtn:disabled {
@@ -959,8 +959,8 @@ table.grid tbody tr:hover {
 
 .actionhint {
   background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e40af;
+  border: 1px solid #c8d1e2;
+  color: #102968;
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 0.88rem;
@@ -1003,7 +1003,7 @@ table.grid tbody tr:hover {
   height: 16px;
   border-radius: 50%;
   background: var(--primary);
-  border: 3px solid #dbeafe;
+  border: 3px solid #dce2ed;
   flex-shrink: 0;
   margin-top: 3px;
   z-index: 1;
@@ -2188,4 +2188,140 @@ button.sschip.opt.sel {
   background: #f0fdf4;
   color: #166534;
   border: 1px solid #bbf7d0;
+}
+
+
+/* ---------- هویت بصری صندوق بازنشستگی صنعت نفت ---------- */
+:root {
+  --primary: #102968;
+  --primary-dark: #091b4a;
+  --bg: #f4f6fa;
+  --card: #ffffff;
+  --border: #dce2ed;
+  --text: #17233f;
+  --muted: #64718a;
+  --danger: #c8102e;
+  --shadow: 0 2px 5px rgba(16, 41, 104, .06), 0 10px 28px rgba(16, 41, 104, .07);
+}
+.topbar {
+  background: #102968;
+  border-bottom: 3px solid #c8102e;
+  box-shadow: 0 4px 18px rgba(16, 41, 104, .16);
+}
+.logo {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 9px rgba(0, 0, 0, .14);
+}
+.navbtn.active {
+  background: #c8102e;
+  border-color: #c8102e;
+}
+.btn.primary {
+  background: #102968;
+  border-color: #102968;
+}
+.btn.primary:hover:not(:disabled) {
+  background: #c8102e;
+  border-color: #c8102e;
+}
+.loginwrap {
+  background: #f4f6fa;
+}
+.loginhero {
+  background: #fff;
+  color: #102968;
+  border-inline-start: 1px solid #e3e7ef;
+  position: relative;
+  overflow: hidden;
+}
+.loginhero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  background: linear-gradient(90deg, #102968 0 72%, #c8102e 72% 100%);
+}
+.loginbrand-logo {
+  display: block;
+  width: min(360px, 72vw);
+  height: auto;
+  max-height: 390px;
+  object-fit: contain;
+  margin: 0 auto 4px;
+}
+.loginhero h1 {
+  color: #102968;
+  font-size: 2rem;
+  margin: 10px 0 4px;
+}
+.loginhero p {
+  color: #64718a;
+  margin-bottom: 22px;
+}
+.flowchips li {
+  background: #f2f4f8;
+  color: #102968;
+  border: 1px solid #dce2ed;
+}
+.logincard {
+  background: #f4f6fa;
+}
+.logincard h2 {
+  color: #102968;
+}
+.logincard form {
+  border-top: 3px solid #c8102e;
+}
+.logincard input:focus {
+  outline: 2px solid rgba(16, 41, 104, .25);
+  border-color: #102968;
+}
+.badge,
+.step.current .dot {
+  background-color: #102968;
+}
+.step.current .dot {
+  box-shadow: 0 0 0 5px rgba(16, 41, 104, .16);
+}
+.step.current .steplabel,
+.step.focused .steplabel {
+  color: #102968;
+}
+.step.focused .dot {
+  box-shadow: 0 0 0 5px rgba(200, 16, 46, .18);
+}
+.progressbar .fill {
+  background: linear-gradient(90deg, #102968, #c8102e);
+}
+.mini-fill {
+  background: linear-gradient(90deg, #102968, #c8102e);
+}
+.tl-dot {
+  background: #102968;
+  border-color: #dce2ed;
+}
+.navbtn:hover {
+  border-color: #c8102e;
+}
+.table.grid tbody tr:hover {
+  background: #f5f6fa;
+}
+.demobtn:hover,
+.chip.active {
+  border-color: #102968;
+}
+@media (max-width: 900px) {
+  .loginhero {
+    border-inline-start: 0;
+    border-bottom: 1px solid #e3e7ef;
+  }
+  .loginbrand-logo {
+    width: min(280px, 64vw);
+    max-height: 280px;
+  }
 }
