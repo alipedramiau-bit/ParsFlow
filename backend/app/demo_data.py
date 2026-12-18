@@ -7,7 +7,20 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from .config import UPLOAD_DIR
-from .models import AlarmRule, Attachment, Priority, StageLog, Status, User, WorkRequest, utcnow
+from .models import (
+    AlarmRule,
+    Attachment,
+    Priority,
+    StageGroup,
+    StageLog,
+    StageNote,
+    StageUnit,
+    Status,
+    User,
+    WorkRequest,
+    utcnow,
+)
+from .project_stage_groups import PROJECT_GROUP_NAMES, PROJECT_STAGE_NAMES
 
 
 def _ago(days: int = 0, hours: int = 0):
@@ -19,13 +32,26 @@ def _user(db: Session, username: str) -> User | None:
     return db.query(User).filter(User.username == username).first()
 
 
-def _log(db, req, action, to_status, actor, note="", at=None, from_status=None):
+def _log(
+    db,
+    req,
+    action,
+    to_status,
+    actor,
+    note="",
+    at=None,
+    from_status=None,
+    from_unit_id=None,
+    to_unit_id=None,
+):
     db.add(
         StageLog(
             request_id=req.id,
             action=action,
             to_status=to_status,
             from_status=from_status,
+            from_unit_id=from_unit_id,
+            to_unit_id=to_unit_id,
             actor_id=actor.id,
             note=note or "",
             created_at=at or utcnow(),
@@ -219,6 +245,176 @@ def seed_demo_requests(db: Session) -> int:
          at=t1, from_status=Status.warehouse)
 
     return 8
+
+
+PROJECT_SAMPLE_ROWS = {
+    "حیاتی": (
+        "۱",
+        "تا سه برابر معاملات متوسط",
+        ("سازمان",) * 9,
+    ),
+    "حساس": (
+        "۲",
+        "سه تا 30 برابر معاملات متوسط",
+        ("تابعه", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "تابعه"),
+    ),
+    "مهم": (
+        "۳",
+        "30 برابر معاملات متوسط به بالا",
+        ("تابعه", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "سازمان", "حراست اصلی", "سازمان", "حراست اصلی"),
+    ),
+    "قابل حفاظت": (
+        "۲",
+        "سه تا 30 برابر معاملات متوسط",
+        ("تابعه", "حراست اصلی", "تابعه", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "تابعه"),
+    ),
+    "فاقد رده حفاظتی": (
+        "۳",
+        "30 برابر معاملات متوسط به بالا",
+        ("تابعه", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "حراست اصلی", "تابعه"),
+    ),
+    "پروژه‌های تیپ": (
+        "۱",
+        "تا 30 برابر معاملات متوسط",
+        ("حراست اصلی", "حراست اصلی", "تابعه", "تابعه", "تابعه", "حراست اصلی", "تابعه", "حراست اصلی", "تابعه"),
+    ),
+}
+
+
+def seed_demo_project_requests(db: Session) -> int:
+    """برای هر گروه ماتریس یک درخواست آزمایشی تکمیل‌شده با گزارش همه واحدها می‌سازد.
+
+    درخواست‌های نمونه با عنوان ثابت شناسایی می‌شوند تا راه‌اندازی دوباره، داده‌ها را تکرار یا
+    نمونه‌هایی را که مدیر ویرایش کرده بازنویسی نکند.
+    """
+    requester = _user(db, "requester")
+    manager = _user(db, "manager")
+    if not requester or not manager:
+        return 0
+
+    groups = {
+        group.name: group
+        for group in db.query(StageGroup).filter(StageGroup.name.in_(PROJECT_GROUP_NAMES)).all()
+    }
+    units_by_key = {
+        unit.key: unit
+        for unit in db.query(StageUnit).filter(StageUnit.name.in_(PROJECT_STAGE_NAMES)).all()
+    }
+    created = 0
+    for group_name in PROJECT_GROUP_NAMES:
+        group = groups.get(group_name)
+        if group is None:
+            continue
+        title = f"نمونه آزمایشی ماتریس پارس‌فلو — {group_name}"
+        if db.query(WorkRequest).filter(WorkRequest.title == title).first():
+            continue
+        row_number, estimate, values = PROJECT_SAMPLE_ROWS[group_name]
+        if len(values) != len(group.sections) or set(group.sections) != set(units_by_key):
+            continue
+        ordered_units = [units_by_key[key] for key in group.sections]
+        values_by_name = dict(zip(PROJECT_STAGE_NAMES, values))
+
+        started_at = utcnow() - timedelta(days=12)
+        req = WorkRequest(
+            title=title,
+            org_name=f"سازمان نمونه — {group_name}",
+            description=(
+                f"داده آزمایشی ماتریس پارس‌فلو؛ گروه: {group_name}؛ ردیف: {row_number}؛ "
+                f"برآورد: {estimate}. چرخه کامل همه واحدهای گروه ثبت شده است."
+            ),
+            priority=Priority.normal,
+            status=Status.initial,
+            created_by=requester.id,
+            stage_group_id=group.id,
+            created_at=started_at,
+            updated_at=started_at,
+        )
+        db.add(req)
+        db.flush()
+        _log(
+            db,
+            req,
+            "create",
+            Status.initial,
+            requester,
+            f"ثبت درخواست آزمایشی — ردیف {row_number}، برآورد {estimate}",
+            at=started_at,
+        )
+
+        first_unit = ordered_units[0]
+        current_at = started_at + timedelta(hours=1)
+        req.status = Status.custom_stage
+        req.stage_unit_id = first_unit.id
+        _log(
+            db,
+            req,
+            "submit",
+            Status.custom_stage,
+            requester,
+            f"ارسال به چرخه گروه «{group_name}»",
+            at=current_at,
+            from_status=Status.initial,
+            to_unit_id=first_unit.id,
+        )
+
+        for position, unit in enumerate(ordered_units):
+            current_at += timedelta(hours=2)
+            db.add(
+                StageNote(
+                    request_id=req.id,
+                    stage_unit_id=unit.id,
+                    body=f"ردیف {row_number} — {unit.name}: {values_by_name[unit.name]}",
+                    author_id=manager.id,
+                    created_at=current_at,
+                    updated_at=current_at,
+                )
+            )
+            if position + 1 < len(ordered_units):
+                next_unit = ordered_units[position + 1]
+                req.stage_unit_id = next_unit.id
+                _log(
+                    db,
+                    req,
+                    "unit",
+                    Status.custom_stage,
+                    manager,
+                    f"تکمیل مرحله «{unit.name}» و ارجاع به «{next_unit.name}»",
+                    at=current_at,
+                    from_status=Status.custom_stage,
+                    from_unit_id=unit.id,
+                    to_unit_id=next_unit.id,
+                )
+            else:
+                req.status = Status.final_approval
+                req.stage_unit_id = None
+                _log(
+                    db,
+                    req,
+                    "unit",
+                    Status.final_approval,
+                    manager,
+                    f"تکمیل مرحله «{unit.name}» و ارجاع برای تائید نهایی",
+                    at=current_at,
+                    from_status=Status.custom_stage,
+                    from_unit_id=unit.id,
+                )
+
+        current_at += timedelta(hours=1)
+        req.status = Status.completed
+        req.final_note = "تائید نهایی نمونه آزمایشی ماتریس؛ چرخه همه واحدها با موفقیت تکمیل شد."
+        req.updated_at = current_at
+        _log(
+            db,
+            req,
+            "final",
+            Status.completed,
+            manager,
+            req.final_note,
+            at=current_at,
+            from_status=Status.final_approval,
+        )
+        created += 1
+    return created
 
 
 def seed_demo_messages(db: Session) -> int:

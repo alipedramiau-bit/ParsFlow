@@ -5,7 +5,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent  # پوشه backend/
 
 # نسخه جاری سامانه — در /api/health و متادیتای نسخه پشتیبان ثبت می‌شود
-APP_VERSION = "1.15.0"
+APP_VERSION = "1.16.0"
 
 # پوشه نسخه‌های پشتیبان (پشتیبان خودکار پیش از بازیابی هم همین‌جا ذخیره می‌شود)
 BACKUP_DIR = Path(os.getenv("WPARSA_BACKUPS", str(BASE_DIR / "backups")))

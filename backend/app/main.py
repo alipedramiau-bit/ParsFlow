@@ -13,7 +13,12 @@ from .auth import hash_password
 from .backup import auto_backup
 from .scheduler import daily_backup_loop
 from .database import Base, SessionLocal, engine
-from .demo_data import seed_demo_alarm_rule, seed_demo_messages, seed_demo_requests
+from .demo_data import (
+    seed_demo_alarm_rule,
+    seed_demo_messages,
+    seed_demo_project_requests,
+    seed_demo_requests,
+)
 from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
 from .project_stage_groups import seed_project_stage_groups
 from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, stage_groups, stage_units, users
@@ -231,6 +236,10 @@ async def lifespan(app: FastAPI):
                 f"گروه‌های ماتریس پروژه ساخته شدند — {created_groups} گروه و "
                 f"{created_units} واحد جدید"
             )
+        project_requests = seed_demo_project_requests(db)
+        if project_requests:
+            db.commit()
+            print(f"{project_requests} درخواست آزمایشی ماتریس با چرخه کامل ساخته شد")
     finally:
         db.close()
     # زمان‌بند پشتیبان روزانه — هر روز ساعت ۱۶ تهران با مرجع زمان ntp.time.ir، در پوشه auto_backup
