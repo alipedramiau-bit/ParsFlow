@@ -234,10 +234,17 @@ class GroupItemIn(BaseModel):
 
 
 class GroupItemOut(BaseModel):
-    """گره درخت مراحل گروه در خروجی API — parent کلید والد یا None برای ریشه"""
+    """گره درخت مراحل گروه در خروجی API — parent کلید والد یا None برای ریشه؛
+    level شماره سطح گره در درخت (ریشه = سطح ۱، فرزند مستقیم = سطح ۲ و…)"""
 
     key: str
     parent: Optional[str] = None
+    level: int = 1
+
+
+# ورودی کپی گروه مراحل — نام جدید اختیاری؛ خالی/حذف‌شده = «{نام اصلی} (کپی)»
+class GroupCopyIn(BaseModel):
+    name: Optional[str] = None
 
 
 class StageGroupIn(BaseModel):

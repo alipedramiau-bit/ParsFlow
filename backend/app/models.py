@@ -236,30 +236,31 @@ class WorkRequest(Base):
 
     @property
     def stage_group_tree(self) -> list[dict]:
-        """ساختار درختی گروه مراحل این درخواست به‌ترتیب DFS — هر آیتم {key, parent};
-        parent کلید مرحله والد یا None برای ریشه (مستقیم بعد از «درخواست اولیه»)؛
-        برگ‌های درخت به‌طور خودکار به «تائید نهایی» ختم می‌شوند. گروه‌های خطی زنجیره‌ای دیده می‌شوند"""
+        """ساختار درختی گروه مراحل این درخواست به‌ترتیب DFS — هر آیتم {key, parent, level};
+        parent کلید مرحله والد یا None برای ریشه (مستقیم بعد از «درخواست اولیه») و level
+        شماره سطح گره (ریشه = ۱)؛ برگ‌های درخت به‌طور خودکار به «تائید نهایی» ختم می‌شوند.
+        گروه‌های خطی زنجیره‌ای دیده می‌شوند"""
         items = sorted(self.stage_group.items, key=lambda it: it.position) if (self.stage_group is not None and self.stage_group.items) else []
         out: list[dict] = []
         if not items:
             prev: str | None = None
-            for k in self.group_keys:
-                out.append({"key": k, "parent": prev})
+            for i, k in enumerate(self.group_keys):
+                out.append({"key": k, "parent": prev, "level": i + 1})
                 prev = k
             return out
 
-        def emit(it: "StageGroupItem", parent_key: str | None) -> None:
-            out.append({"key": it.stage_key, "parent": parent_key})
+        def emit(it: "StageGroupItem", parent_key: str | None, level: int) -> None:
+            out.append({"key": it.stage_key, "parent": parent_key, "level": level})
             for ch in sorted((c for c in items if c.parent_id == it.id), key=lambda c: c.position):
-                emit(ch, it.stage_key)
+                emit(ch, it.stage_key, level + 1)
 
         for it in items:
             if it.parent_id is None:
-                emit(it, None)
+                emit(it, None, 1)
         emitted = {o["key"] for o in out}
         for it in items:  # گره‌های یتیم (والد ناموجود — نباید رخ دهد) مثل ریشه نمایش داده می‌شوند
             if it.stage_key not in emitted:
-                out.append({"key": it.stage_key, "parent": None})
+                out.append({"key": it.stage_key, "parent": None, "level": 1})
         return out
 
     # اقدام‌هایی که جابه‌جایی بین مراحل‌اند — مبنای محاسبه زمان اجرا (لاگ‌های تایمر/وضعیت مرحله جابه‌جایی نیستند)؛
@@ -560,20 +561,21 @@ class StageGroup(Base):
 
     @property
     def tree(self) -> list[dict]:
-        """ساختار درختی گروه به‌ترتیب DFS — هر آیتم {key, parent}؛ parent کلید مرحله والد
-        یا None برای ریشه (مستقیم بعد از درخواست اولیه)؛ گره یتیم مثل ریشه دیده می‌شود"""
+        """ساختار درختی گروه به‌ترتیب DFS — هر آیتم {key, parent, level}؛ parent کلید مرحله والد
+        یا None برای ریشه (مستقیم بعد از درخواست اولیه)؛ level شماره سطح گره در درخت است
+        (ریشه = سطح ۱، فرزند مستقیم = سطح ۲ و…)؛ گره یتیم مثل ریشه دیده می‌شود"""
         items = sorted(self.items, key=lambda it: it.position)
         by_id = {it.id: it for it in items}
         out: list[dict] = []
 
-        def emit(it: StageGroupItem, parent_key: str | None) -> None:
-            out.append({"key": it.stage_key, "parent": parent_key})
+        def emit(it: StageGroupItem, parent_key: str | None, level: int) -> None:
+            out.append({"key": it.stage_key, "parent": parent_key, "level": level})
             for ch in sorted((c for c in items if c.parent_id == it.id), key=lambda c: c.position):
-                emit(ch, it.stage_key)
+                emit(ch, it.stage_key, level + 1)
 
         for it in items:
             if it.parent_id is None or it.parent_id not in by_id:
-                emit(it, None)
+                emit(it, None, 1)
         return out
 
     @property

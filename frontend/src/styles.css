@@ -2438,6 +2438,15 @@ button.sschip.opt.sel {
   font-weight: 700;
   color: #22304d;
 }
+.treelevel {
+  font-size: 0.66rem;
+  color: #1d4f8f;
+  background: #e8f1fc;
+  border: 1px solid #c9dcf2;
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
 .treefork {
   font-size: 0.66rem;
   color: #b06a00;

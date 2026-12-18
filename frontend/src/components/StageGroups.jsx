@@ -38,6 +38,9 @@ function TreeFlow({ nodes, units }) {
         <div key={r.key} className="treenode" style={{ marginInlineStart: `${r.depth * 1.8}rem` }}>
           <span className="treenum">{faDigits(rows.indexOf(r) + 1)}</span>
           <span className="treelabel">{STEP_EDGE[r.key] || stageShort(units, r.key)}</span>
+          <span className="treelevel" title="سطح این مرحله در درخت جریان — ریشه سطح ۱ و هر زیرمجموعه یک سطح پایین‌تر است">
+            سطح {faDigits(r.depth + 1)}
+          </span>
           <span className="muted small">
             {r.depth === 0 ? 'پس از «درخواست اولیه»' : `↳ زیرمجموعهٔ «${STEP_EDGE[parentOf[r.key]] || stageShort(units, parentOf[r.key])}»`}
           </span>
@@ -203,6 +206,31 @@ export default function StageGroups({ onBack }) {
         setEditingDefault(false)
         setForm(EMPTY)
       }
+      await load()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // کپی گروه با نام جدید — ساختار درختی و ترتیب مراحل عیناً تکرار می‌شود؛
+  // گروه کپی مستقل است (حتی اگر نسخه اصلی در حال استفاده باشد هم کپی مجاز است)
+  async function copyGroup(grp) {
+    const suggested = `${grp.name} (کپی)`
+    const entered = window.prompt(`نام گروه جدید برای کپی «${grp.name}»:`, suggested)
+    if (entered === null) return
+    const name = entered.trim()
+    if (name.length < 2) {
+      setError('نام گروه باید حداقل ۲ نویسه باشد')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      await api(`/stage-groups/${grp.id}/copy`, { method: 'POST', body: { name } })
+      setMsg(`گروه «${grp.name}» با نام «${name}» کپی شد — ساختار و ترتیب مراحل مثل نسخه اصلی است و می‌توانید مستقل ویرایشش کنید`)
       await load()
     } catch (e) {
       setError(e.message)
@@ -397,6 +425,9 @@ export default function StageGroups({ onBack }) {
             {g.is_default && <span className="badge onbadge">پیش‌فرض سیستم</span>}
             <span className="muted small">{faDigits(g.sections.length)} مرحله میانی</span>
             <span className="groupactions">
+              <button className="btn small ghost" disabled={busy} onClick={() => copyGroup(g)} title="کپی ساختار و ترتیب مراحل این گروه با نام جدید">
+                کپی با نام جدید
+              </button>
               <button
                 className="btn small"
                 disabled={busy}

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import MIDDLE_SECTION_KEYS, Role, Section, StageGroup, StageGroupItem, StageUnit, User, WorkRequest, parse_stage_key
-from ..schemas import GroupItemIn, StageGroupIn, StageGroupOut
+from ..schemas import GroupCopyIn, GroupItemIn, StageGroupIn, StageGroupOut
 
 router = APIRouter(prefix="/api/stage-groups", tags=["stage-groups"])
 
@@ -32,7 +32,7 @@ def _out(group: StageGroup) -> StageGroupOut:
         name=group.name,
         is_default=group.is_default,
         sections=group.sections,
-        tree=[{"key": n["key"], "parent": n["parent"]} for n in group.tree],
+        tree=[{"key": n["key"], "parent": n["parent"], "level": n["level"]} for n in group.tree],
         created_at=group.created_at,
     )
 
@@ -137,6 +137,35 @@ def create_group(body: StageGroupIn, user: User = Depends(get_current_user), db:
     db.commit()
     db.refresh(grp)
     return _out(grp)
+
+
+@router.post("/{group_id}/copy", response_model=StageGroupOut, status_code=201)
+def copy_group(group_id: int, body: GroupCopyIn | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """کپی گروه مراحل با نام جدید توسط ادمین — ساختار درختی، ترتیب و واحدهای گروه عیناً
+    تکرار می‌شود و گروه کپی مستقل از اصلی ویرایش/حذف می‌شود؛ کپیِ گروهِ در حال استفاده هم
+    مجاز است (راه سریع ساخت نسخه جدید یک فرآیند بدون ساختن مراحل از صفر). نام جدید اختیاری
+    است — اگر داده نشود «{نام اصلی} (کپی)» و در صورت تکرار «(کپی ۲)» و… می‌گیرد"""
+    _require_manager(user)
+    grp = _get_group(db, group_id)
+    name = (body.name.strip() if (body is not None and body.name) else "").strip()
+    if not name:
+        # نام خودکار یکتا: «{نام اصلی} (کپی)» و در صورت تکرار «(کپی ۲)» و…
+        fa = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+        name = f"{grp.name} (کپی)"
+        counter = 2
+        while db.query(StageGroup).filter(StageGroup.name == name).first():
+            name = f"{grp.name} (کپی {str(counter).translate(fa)})"
+            counter += 1
+    elif db.query(StageGroup).filter(StageGroup.name == name).first():
+        raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
+    new_grp = StageGroup(name=name, is_default=False, created_by=user.id, has_custom_tree=grp.has_custom_tree)
+    db.add(new_grp)
+    db.flush()
+    # ساختار عیناً کپی می‌شود — _replace_items همان گره‌های {key, parent} را با ردیف‌های تازه می‌سازد
+    _replace_items(db, new_grp, [{"key": n["key"], "parent": n["parent"]} for n in grp.tree])
+    db.commit()
+    db.refresh(new_grp)
+    return _out(new_grp)
 
 
 @router.patch("/{group_id}", response_model=StageGroupOut)

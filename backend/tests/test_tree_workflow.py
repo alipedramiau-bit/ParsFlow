@@ -99,12 +99,12 @@ class TreeWorkflowTest(unittest.TestCase):
         """انشعاب همزمان به دو ریشه، پیشرفت مستقل، تکمیل یک شاخه، رد شاخه دیگر → تائید نهایی"""
         m = self._login("manager", "WparsA")
         grp = self._create_tree_group(m)
-        # خروجی tree گروه — والد هر گره باید درست باشد
+        # خروجی tree گروه — والد و شماره سطح هر گره باید درست باشد (ریشه = سطح ۱)
         self.assertEqual(grp["tree"], [
-            {"key": "sales", "parent": None},
-            {"key": "technical", "parent": "sales"},
-            {"key": "warehouse", "parent": None},
-            {"key": "finance", "parent": "warehouse"},
+            {"key": "sales", "parent": None, "level": 1},
+            {"key": "technical", "parent": "sales", "level": 2},
+            {"key": "warehouse", "parent": None, "level": 1},
+            {"key": "finance", "parent": "warehouse", "level": 2},
         ])
         rid = self._create_request(m, grp["id"])
 
@@ -162,7 +162,7 @@ class TreeWorkflowTest(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 201, res.text)
         grp = res.json()
-        self.assertEqual(grp["tree"], [{"key": "sales", "parent": None}, {"key": "technical", "parent": "sales"}])
+        self.assertEqual(grp["tree"], [{"key": "sales", "parent": None, "level": 1}, {"key": "technical", "parent": "sales", "level": 2}])
         rid = self._create_request(m, grp["id"], "جریان خطی")
         # پیش‌فرض ارسال → فروش؛ تایید فروش → فنی؛ تایید فنی (برگ) → تائید نهایی
         self.assertEqual(self._post(m, f"{rid}/submit", {"note": "ارسال"}).json()["status"], "sales")
