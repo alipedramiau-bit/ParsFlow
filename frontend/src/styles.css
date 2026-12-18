@@ -462,7 +462,7 @@ table.grid tbody tr:hover {
 
 .mini-fill {
   height: 100%;
-  background: linear-gradient(90deg, #60a5fa, var(--primary));
+  background: linear-gradient(90deg, #c8102e, var(--primary));
   border-radius: 999px;
 }
 
@@ -720,7 +720,7 @@ table.grid tbody tr:hover {
 
 .demobtn:hover {
   border-color: var(--primary);
-  background: #f1f5ff;
+  background: #f5f6fa;
 }
 
 .drole {
@@ -888,7 +888,7 @@ table.grid tbody tr:hover {
 
 .progressbar .fill {
   height: 100%;
-  background: linear-gradient(90deg, #60a5fa, var(--primary), #4f46e5);
+  background: linear-gradient(90deg, #c8102e, var(--primary), #c8102e);
   border-radius: 999px;
   transition: width 0.4s;
 }
@@ -958,7 +958,7 @@ table.grid tbody tr:hover {
 }
 
 .actionhint {
-  background: #eff6ff;
+  background: #f2f4f8;
   border: 1px solid #c8d1e2;
   color: #102968;
   border-radius: 10px;
@@ -1180,8 +1180,8 @@ table.grid tbody tr:hover {
 
 .sbadge {
   display: inline-block;
-  background: #eef2ff;
-  color: #3730a3;
+  background: #f2f4f8;
+  color: #102968;
   border-radius: 999px;
   padding: 1px 10px;
   font-size: 0.75rem;
@@ -1373,7 +1373,7 @@ table.grid tbody tr:hover {
 
 .msgrow.unread {
   border-inline-start: 4px solid var(--primary);
-  background: #f5f8ff;
+  background: #f4f6fa;
 }
 
 .msgmeta {
@@ -1535,7 +1535,7 @@ table.grid tbody tr:hover {
 
 .stagechip:hover {
   border-color: var(--primary);
-  background: #f0f7ff;
+  background: #f4f6fa;
 }
 
 .chipcount {
@@ -1573,8 +1573,8 @@ table.grid tbody tr:hover {
   color: #334155;
 }
 .sschip.ss-progress {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #dce2ed;
+  color: #0a1c4b;
 }
 .sschip.ss-review {
   background: #fef3c7;
@@ -1621,9 +1621,9 @@ button.sschip.opt.sel {
 
 /* ---------- نسخه ۱٫۷٫۰: شماره درخواست، سطل حذف‌شده‌ها، گزارش باکس، نشست ۱۵ دقیقه‌ای ---------- */
 .alert.notice {
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #7dd3fc;
+  background: #e9edf4;
+  color: #102968;
+  border: 1px solid #c8102e;
 }
 .steptime {
   font-size: 0.66rem;
@@ -1672,8 +1672,8 @@ button.sschip.opt.sel {
   font-weight: 700;
 }
 .tag-in {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #dce2ed;
+  color: #0a1c4b;
 }
 .tag-sent {
   background: #dcfce7;
@@ -1729,8 +1729,8 @@ button.sschip.opt.sel {
   white-space: nowrap;
 }
 .dl-run {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #dce2ed;
+  color: #0a1c4b;
 }
 .dl-paused {
   background: #fef3c7;
@@ -1751,9 +1751,9 @@ button.sschip.opt.sel {
 .dlform {
   margin-top: 14px;
   padding: 14px;
-  border: 1px solid #c7d2fe;
+  border: 1px solid #dce2ed;
   border-radius: 10px;
-  background: #eef2ff;
+  background: #f2f4f8;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1763,7 +1763,7 @@ button.sschip.opt.sel {
   margin: 10px 0 16px;
 }
 .dlrow.openform {
-  outline: 2px solid #c7d2fe;
+  outline: 2px solid #dce2ed;
   outline-offset: 3px;
   border-radius: 8px;
 }
@@ -2055,9 +2055,9 @@ button.sschip.opt.sel {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
+  background: #f2f4f8;
+  border: 1px solid #c8d1e2;
+  color: #102968;
   border-radius: 999px;
   padding: 3px 8px;
   font-size: 0.78rem;
@@ -2065,7 +2065,7 @@ button.sschip.opt.sel {
 .orderchip button {
   border: none;
   background: transparent;
-  color: #1e3a8a;
+  color: #102968;
   cursor: pointer;
   font-size: 0.8rem;
   padding: 0 3px;
@@ -2128,8 +2128,8 @@ button.sschip.opt.sel {
   padding: 4px 8px;
   border: 1px dashed #94a3b8;
   border-radius: 8px;
-  background: #f0f9ff;
-  color: #0369a1;
+  background: #f2f4f8;
+  color: #102968;
   font-size: 0.85rem;
 }
 .orderchip.unitchip {
