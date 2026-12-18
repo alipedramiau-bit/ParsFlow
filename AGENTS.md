@@ -9,8 +9,8 @@
 | کارکرد | سامانه مدیریت چرخه کار پروژه‌های زیرساختی — شش بخش: درخواست اولیه ← دپارتمان فروش ← انبار ← فنی ← مالی ← تائید نهایی؛ کاربرِ هر مرحله مقصد را انتخاب می‌کند (پیش‌فرض مرحله بعد؛ پرش جلو یا بازگشت عقب با `to_stage`)؛ منیجر کاربران و دسترسی بخش‌ها را مدیریت می‌کند |
 | بک‌اند | Python 3.12+ · FastAPI · SQLAlchemy 2 · SQLite · JWT (HS256) |
 | فرانت‌اند | **Node.js 18+** · Vite 6 · React 18 · بدون کتابخانه UI/مسیریابی خارجی |
-| پورت بک‌اند | **8003** |
-| پورت فرانت‌اند (dev) | **5003 روی `0.0.0.0`** (دسترسی از طریق NAT با IP عمومی) — پروکسی `/api` به 8003 در `frontend/vite.config.js` |
+| پورت بک‌اند | **8004** |
+| پورت فرانت‌اند (dev) | **5004 روی `0.0.0.0`** (دسترسی از طریق NAT با IP عمومی) — پروکسی `/api` به 8004 در `frontend/vite.config.js` |
 | زبان رابط و مستندات | فارسی (RTL) |
 
 ## اجرا و تست
@@ -20,14 +20,14 @@
 ```bash
 cd backend
 pip install -r requirements.txt     # فقط بار اول (ترجیحاً داخل venv)
-python main.py                      # اجرای مستقیم — همان uvicorn روی 0.0.0.0:8003
+python main.py                      # اجرای مستقیم — همان uvicorn روی 0.0.0.0:8004
 ```
 
-- `backend/main.py` فقط **لانچر** است و `app/main.py` را با uvicorn روی پورت 8003 بالا می‌آورد.
-- گزینه‌های معادل: `python -m app.main` (از پوشه backend) یا `uvicorn app.main:app --reload --port 8003` برای ری‌استارت خودکار در توسعه.
+- `backend/main.py` فقط **لانچر** است و `app/main.py` را با uvicorn روی پورت 8004 بالا می‌آورد.
+- گزینه‌های معادل: `python -m app.main` (از پوشه backend) یا `uvicorn app.main:app --reload --port 8004` برای ری‌استارت خودکار در توسعه.
 - بسته `app` از import نسبی استفاده می‌کند؛ بنابراین همیشه **از داخل پوشه backend** اجرا کنید، نه از داخل `app/`.
-- سلام سرویس: `curl http://localhost:8003/api/health` باید `{"status": "ok", "app": "wparsa"}` بدهد.
-- Swagger: `http://localhost:8003/docs`
+- سلام سرویس: `curl http://localhost:8004/api/health` باید `{"status": "ok", "app": "wparsa"}` بدهد.
+- Swagger: `http://localhost:8004/docs`
 
 ### فرانت‌اند — Node 18
 
@@ -35,8 +35,8 @@ python main.py                      # اجرای مستقیم — همان uvico
 cd frontend
 nvm use                # .nvmrc نسخه 18 را اعمال می‌کند
 npm install            # فقط بار اول
-npm run dev            # http://localhost:5003
-npm run build          # خروجی frontend/dist — در صورت وجود، FastAPI همان را روی 8003 سرو می‌کند
+npm run dev            # http://localhost:5004
+npm run build          # خروجی frontend/dist — در صورت وجود، FastAPI همان را روی 8004 سرو می‌کند
 ```
 
 ### حساب‌ها و داده‌های نمونه
@@ -49,7 +49,7 @@ npm run build          # خروجی frontend/dist — در صورت وجود، F
 
 | فایل | مسئولیت |
 |---|---|
-| `backend/main.py` | لانچر اجرای مستقیم (پورت 8003) |
+| `backend/main.py` | لانچر اجرای مستقیم (پورت 8004) |
 | `backend/app/main.py` | نقطه ورود FastAPI، `DEMO_USERS`، CORS، mount سرو فرانت بیلدشده، **مهاجرت افزودنی عمومی** (هر ستون مدلِ غایب در جدول‌های موجود با پیش‌فرض امن خودکار اضافه می‌شود — ارتقای دیتابیس‌های قدیمی بدون از دست رفتن داده) + چک توقف فقط برای نسخه ۱٫۰ |
 | `backend/app/config.py` | متغیرهای محیطی: `WPARSA_SECRET`، `WPARSA_DB`، `WPARSA_UPLOADS`، `WPARSA_TOKEN_MINUTES` |
 | `backend/app/models.py` | مدل‌ها و Enumها: `Role` (manager/user)، `Section` (۶ بخش)، `Status` (۸ وضعیت)، `Priority` (۴ سطح) + جداول User (با `sections`)، WorkRequest، Attachment، StageLog، **StageOpinion** (نظر کاربر درباره بخش ارجاع‌شده — unique (request, stage)، `body`، `author_id`؛ ستون `estimated_cost` منسوخ — فقط برای حفظ داده قدیمی)، **StageDeadline** (مهلت زمانی هر مرحله — unique (request, stage)، `duration_minutes`، `deadline_at`، `is_started/is_paused/paused_at/paused_minutes`، پراپرتی‌های محاسباتی `remaining_seconds` و `timer_status` — تفریق زمان فقط با `naive_utcnow` چون ستون‌های DateTime دیتابیس naive ذخیره می‌شوند) + `WorkRequest.current_deadline` (مهلت زمانی مرحله جاری برای تایمر داشبورد) |

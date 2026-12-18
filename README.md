@@ -126,7 +126,7 @@ ParsFlow/
 │   │   ├── labels.js          # برچسب‌های فارسی وضعیت‌ها و بخش‌ها
 │   │   └── components/        # LoginPage, Dashboard, RequestForm, RequestDetail, UserManagement
 │   ├── index.html
-│   ├── vite.config.js         # پروکسی /api به پورت 8003 در حالت dev
+│   ├── vite.config.js         # پروکسی /api به پورت 8004 در حالت dev
 │   ├── .nvmrc                 # نسخه مرجع Node (18)
 │   └── package.json
 ├── scripts/
@@ -149,11 +149,11 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # ویندوز: .venv\Scripts\activate
 pip install -r requirements.txt
-python main.py                   # اجرای مستقیم بک‌اند روی پورت 8003
+python main.py                   # اجرای مستقیم بک‌اند روی پورت 8004
 ```
 
-- روش جایگزین برای توسعه با ری‌استارت خودکار: `uvicorn app.main:app --reload --port 8003`
-- مستندات تعاملی API: `http://localhost:8003/docs`
+- روش جایگزین برای توسعه با ری‌استارت خودکار: `uvicorn app.main:app --reload --port 8004`
+- مستندات تعاملی API: `http://localhost:8004/docs`
 - دیتابیس SQLite در `backend/wparsa.db` ساخته می‌شود (بدون نیاز به نصب دیتابیس).
 - در اولین اجرا با دیتابیس خالی، **۸ درخواست نمونه** نیز ساخته می‌شود — یک رکورد برای هر وضعیت چرخه کار (از درخواست اولیه تا تائید نهایی، تکمیل‌شده و ردشده) همراه با تاریخچه، هزینه و ضمیمه نمونه؛ پس با هر بخش که وارد شوید صف کاری شما پر است.
 
@@ -163,7 +163,7 @@ python main.py                   # اجرای مستقیم بک‌اند روی 
 cd frontend
 nvm use          # نسخه مرجع Node از .nvmrc (18) — به Node.js 18+ نیاز دارد
 npm install
-npm run dev      # روی 0.0.0.0:5003 گوش می‌دهد — از localhost و از طریق NAT با IP عمومی
+npm run dev      # روی 0.0.0.0:5004 گوش می‌دهد — از localhost و از طریق NAT با IP عمومی
 ```
 
 - سرور توسعه روی همه اینترفیس‌ها (`0.0.0.0`) گوش می‌دهد تا با NAT و IP عمومی هم قابل دسترسی باشد؛ برای دسترسی با دامنه (نه IP)، `server.allowedHosts` در `frontend/vite.config.js` را تنظیم کنید.
@@ -172,10 +172,10 @@ npm run dev      # روی 0.0.0.0:5003 گوش می‌دهد — از localhost �
 
 ```bash
 cd frontend && npm run build     # خروجی در frontend/dist
-cd ../backend && python main.py   # کل برنامه با یک فرآیند روی پورت 8003
+cd ../backend && python main.py   # کل برنامه با یک فرآیند روی پورت 8004
 ```
 
-اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با یک فرآیند بالا می‌آید: `http://localhost:8003`
+اگر پوشه `frontend/dist` وجود داشته باشد، همان سرور FastAPI آن را روی `/` سرو می‌کند و کل برنامه با یک فرآیند بالا می‌آید: `http://localhost:8004`
 
 متغیرهای محیطی اختیاری:
 
