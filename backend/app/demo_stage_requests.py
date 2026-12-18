@@ -8,7 +8,7 @@ from datetime import timedelta
 from sqlalchemy.orm import Session
 
 from .demo_data import _log, _user
-from .models import Priority, StageGroup, StageLog, StageNote, Status, WorkRequest, utcnow
+from .models import Priority, StageGroup, StageNote, StageUnit, Status, WorkRequest, utcnow
 from .project_stage_groups import PROJECT_STAGE_NAMES
 
 
@@ -22,9 +22,7 @@ def seed_demo_project_stage_requests(db: Session) -> int:
 
     units_by_key = {
         unit.key: unit
-        for unit in db.query(__import__(
-            ".models", fromlist=["StageUnit"]
-        ).StageUnit).all()
+        for unit in db.query(StageUnit).all()
     }
     ordered_units = [units_by_key.get(key) for key in group.sections]
     if (
