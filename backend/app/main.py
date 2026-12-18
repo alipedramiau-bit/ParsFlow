@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import JSON, inspect, text
+from sqlalchemy.orm import selectinload
 from sqlalchemy.schema import CreateColumn
 
 from . import config
@@ -20,7 +21,18 @@ from .demo_data import (
     seed_demo_requests,
 )
 from .demo_stage_requests import seed_demo_project_stage_requests
-from .models import AlarmRule, Message, Role, Section, StageGroup, StageGroupItem, User, WorkRequest
+from .models import (
+    AlarmRule,
+    Message,
+    RequestBranch,
+    Role,
+    Section,
+    StageGroup,
+    StageGroupItem,
+    Status,
+    User,
+    WorkRequest,
+)
 from .project_stage_groups import seed_project_stage_groups
 from .routers import admin, alarms, attachments, auth_router, messages, reports, requests, stage_groups, stage_units, users
 
@@ -181,6 +193,53 @@ def _backfill_request_codes() -> None:
         db.close()
 
 
+def _backfill_group_tree() -> None:
+    """مهاجرت نسخه ۱٫۱۷ — درختی شدن گروه‌های مراحل: گروه‌های خطی قدیمی که همه مراحل‌شان
+    بدون والد است به‌صورت زنجیره‌ای پیوند داده می‌شود (والد هر مرحله، مرحلهٔ قبل خودش)
+    تا رفتار جریان خطی پیشین بدون تغییر بماند؛ گروه‌های تک‌مرحله‌ای و درختی کاری نداریم"""
+    db = SessionLocal()
+    try:
+        changed = 0
+        for grp in db.query(StageGroup).all():
+            items = sorted(grp.items, key=lambda it: it.position)
+            if len(items) <= 1 or grp.has_custom_tree or any(it.parent_id is not None for it in items):
+                continue
+            for prev, cur in zip(items, items[1:]):
+                cur.parent_id = prev.id
+            changed += 1
+        if changed:
+            db.commit()
+            print(f"{changed} گروه مراحل خطی به ساختار درختی زنجیره‌ای مهاجرت یافت (رفتار پیشین حفظ شد)")
+    finally:
+        db.close()
+
+
+def _backfill_request_branches() -> None:
+    """مهاجرت نسخه ۱٫۱۷ — شاخه‌های موازی چرخه کار: برای هر درخواستِ در جریان که ردیف
+    شاخه ندارد، یک شاخه فعال روی مرحله جاری‌اش ساخته می‌شود تا منطق یکسانِ شاخه‌محور
+    (صف‌ها، اقدام بخش‌ها و انشعاب درختی) روی داده‌های قدیمی هم درست کار کند"""
+    db = SessionLocal()
+    try:
+        skipped = (Status.completed, Status.rejected, Status.initial, Status.final_approval)
+        requests = (
+            db.query(WorkRequest)
+            .options(selectinload(WorkRequest.branches))
+            .filter(WorkRequest.deleted_at.is_(None), WorkRequest.status.notin_(skipped))
+            .all()
+        )
+        created = 0
+        for req in requests:
+            if req.branches or req.current_stage_key is None:
+                continue
+            db.add(RequestBranch(request_id=req.id, stage_key=req.current_stage_key))
+            created += 1
+        if created:
+            db.commit()
+            print(f"{created} درخواست در جریان، شاخه فعال گرفت (مهاجرت خودکار نسخه ۱٫۱۷)")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # پشتیبان خودکار پیش از هر استارتاپ و مهاجرت اسکیما — ارتقای نسخه هرگز داده از دست نمی‌دهد؛
@@ -246,6 +305,10 @@ async def lifespan(app: FastAPI):
             db.commit()
             _backfill_request_codes()
             print(f"{active_stage_requests} درخواست نمایشی فعال برای مراحل ماتریس ساخته شد")
+        # مهاجرت درختی نسخه ۱٫۱۷ بعد از همه seedها — گروه‌های خطی قدیمی/نمونه زنجیره می‌شوند
+        # و هر درخواست در جریانِ فاقد شاخه، یک شاخه فعال روی مرحله جاری می‌گیرد
+        _backfill_group_tree()
+        _backfill_request_branches()
     finally:
         db.close()
     # زمان‌بند پشتیبان روزانه — هر روز ساعت ۱۶ تهران با مرجع زمان ntp.time.ir، در پوشه auto_backup

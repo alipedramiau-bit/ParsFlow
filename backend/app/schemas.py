@@ -89,6 +89,20 @@ class AttachmentBrief(BaseModel):
     id: int
 
 
+class BranchOut(BaseModel):
+    """شاخه موازی چرخه کار — پس از انشعاب درختی هر مقصد یک شاخه مستقل است؛
+    stage_key کلید مرحله فعلی شاخه (بخش ثابت یا «unit:{id}») و سه پرچم وضعیت آن"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stage_key: str
+    is_active: bool
+    is_done: bool
+    is_rejected: bool
+    created_at: datetime
+
+
 class RequestBrief(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -139,7 +153,12 @@ class RequestOut(RequestBrief):
     stage_group_id: Optional[int] = None
     stage_group_name: str = "گروه اصلی"
     stage_group_sections: list[str] = []
+    # ساختار درختی گروه مراحل — فهرست {key, parent} به‌ترتیب DFS؛ parent کلید مرحله والد
+    # (None = ریشه، مستقیم بعد از درخواست اولیه)؛ فرزندانِ فاقد فرزند به تائید نهایی ختم می‌شوند
+    stage_group_tree: list["GroupItemOut"] = []
     stage_durations: dict[str, float] = {}
+    # شاخه‌های موازی چرخه کار — در جریان تک‌مسیره یک شاخه فعال؛ پس از انشعاب چند شاخه
+    branches: list[BranchOut] = []
     # نظر کاربر درباره بخش ارجاع‌شده — برای هر مرحله حداکثر یک نظر (ثبت دوباره = ویرایش، لغو = حذف)
     stage_opinions: list["StageOpinionOut"] = []
     # گزارش/یادداشت اقدام واحدهای سفارشی — معادل ستون‌های گزارش بخش‌های ثابت
@@ -150,9 +169,11 @@ class RequestOut(RequestBrief):
 
 
 class OpinionSet(BaseModel):
-    """ثبت/ویرایش نظر کاربر درباره مرحله جاری — متن الزامی"""
+    """ثبت/ویرایش نظر کاربر درباره مرحله جاری — متن الزامی؛ stage اختیاری برای انتخاب
+    مرحله مبنای نظر در جریان چندشاخه‌ای (پیش‌فرض: مرحله جاری آینه‌شده در status)"""
 
     text: str = Field(..., min_length=1, max_length=2000)
+    stage: Optional[str] = Field(None, min_length=1, max_length=40)
 
 
 class StageOpinionOut(BaseModel):
@@ -204,13 +225,31 @@ class StageUnitOut(BaseModel):
 # ---------- گروه‌های مراحل (تعریف توسط ادمین) ----------
 
 
+class GroupItemIn(BaseModel):
+    """یک گره از درخت مراحل گروه — parent کلید مرحله والد است یا None برای ریشه
+    (مستقیم بعد از درخواست اولیه)؛ ترتیب فهرست، ترتیب فرزندان هر والد را تعیین می‌کند"""
+
+    key: str = Field(..., min_length=1, max_length=40)
+    parent: Optional[str] = None
+
+
+class GroupItemOut(BaseModel):
+    """گره درخت مراحل گروه در خروجی API — parent کلید والد یا None برای ریشه"""
+
+    key: str
+    parent: Optional[str] = None
+
+
 class StageGroupIn(BaseModel):
-    """تعریف/ویرایش گروه مراحل — ترتیب مراحل جریان به‌صورت کلید رشته‌ای (مقدار بخش ثابت یا
-    «unit:{id}» برای واحد سفارشی)؛ درخواست اولیه و تائید نهایی همیشه ابتدا و انتها هستند.
-    ویرایش «گروه اصلی» فقط مراحل را تغییر می‌دهد و نام آن ثابت می‌ماند (روتر اعمال می‌کند)"""
+    """تعریف/ویرایش گروه مراحل — یا ``sections`` (جریان خطی؛ هر مرحله فرزند مرحله قبل) یا
+    ``tree`` (ساختار درختی: فهرست {key, parent} به‌ترتیب؛ والد باید پیش از فرزند در فهرست آمده باشد).
+    کلید هر مرحله رشته‌ای است: مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی؛ درخواست اولیه و
+    تائید نهایی همیشه ابتدا و انتهای جریان‌اند. ویرایش «گروه اصلی» فقط مراحل را تغییر می‌دهد
+    و نام آن ثابت می‌ماند (روتر اعمال می‌کند)"""
 
     name: str = Field(..., min_length=2, max_length=120)
-    sections: list[str] = Field(..., min_length=1, max_length=12)
+    sections: Optional[list[str]] = Field(None, min_length=1, max_length=12)
+    tree: Optional[list[GroupItemIn]] = Field(None, min_length=1, max_length=12)
 
 
 class StageGroupOut(BaseModel):
@@ -219,7 +258,8 @@ class StageGroupOut(BaseModel):
     id: int
     name: str
     is_default: bool
-    sections: list[str] = []  # کلید بخش‌ها به‌ترتیب جریان
+    sections: list[str] = []  # کلید بخش‌ها به‌ترتیب DFS (جریان خطی = ترتیب زنجیره)
+    tree: list[GroupItemOut] = []  # ساختار درختی گروه — parent کلید والد یا None برای ریشه
     created_at: datetime
 
 
@@ -227,41 +267,50 @@ class StageGroupOut(BaseModel):
 
 
 class StageStateSet(BaseModel):
-    """ثبت شرایط کاری مرحله جاری: در حال انجام / در حالت بررسی / متوقف + یک توضیح دلیل"""
+    """ثبت شرایط کاری مرحله جاری: در حال انجام / در حالت بررسی / متوقف + یک توضیح دلیل؛
+    stage اختیاری: کلید مرحله مبنای ثبت — در جریان تک‌شاخه‌ای مرحله جاری و در جریان
+    چندشاخه‌ای اگر داده نشود مرحله جاریِ آینه‌شده در status ملاک است"""
 
     state: Literal["in_progress", "under_review", "stopped"]
     note: str = Field("", max_length=1000)
+    stage: Optional[str] = Field(None, min_length=1, max_length=40)
 
 
 # ---------- ورودی اقدامات هر بخش ----------
 # to_stage: انتخاب آزاد مرحله مقصد توسط کاربرِ همان مرحله — None یعنی مرحله بعدی پیش‌فرض.
 # مقدار کلید رشته‌ای مرحله است (بخش ثابت یا «unit:{id}» برای واحد سفارشی)؛ مقصد می‌تواند چند
 # مرحله جلوتر (پرش) یا هر مرحله قبل‌تر (بازگشت) باشد؛ فقط همان مرحله فعلی مجاز نیست.
+# to_stages: ارسال همزمان و مجزا به دو یا چند فرزندِ مرحله فعلی در ساختار درختی گروه —
+# هر مقصد یک شاخه موازی مستقل می‌سازد (نسخه ۱٫۱۷)؛ تک‌عضوی هم مثل انتخاب همان فرزند عمل می‌کند.
 
 
 class SubmitIn(BaseModel):
-    """ارسال درخواست اولیه — پیش‌فرض: اولین مرحله گروه مراحل"""
+    """ارسال درخواست اولیه — پیش‌فرض: ریشه‌های درخت گروه (اولین مرحله جریان)"""
 
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class SalesIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class WarehouseIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class TechnicalIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class FinanceIn(BaseModel):
@@ -270,6 +319,7 @@ class FinanceIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class FinalIn(BaseModel):
@@ -286,6 +336,7 @@ class UnitActionIn(BaseModel):
     approve: bool = True
     note: str = Field("", max_length=2000)
     to_stage: Optional[str] = None
+    to_stages: Optional[list[str]] = None
 
 
 class RejectIn(BaseModel):

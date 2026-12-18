@@ -1,8 +1,12 @@
-"""گروه‌های مراحل — ادمین بخش‌های میانی چرخه کار را به‌صورت گروه نام‌دار و مرتب تعریف می‌کند.
+"""گروه‌های مراحل — ادمین بخش‌های میانی چرخه کار را به‌صورت گروه نام‌دار تعریف می‌کند.
 
-گروه تعیین می‌کند درخواست‌هایِ آن گروه از کدام مراحل (و با چه ترتیبی) عبور کنند؛
-درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند و جزو گروه نیستند.
-مراحل هر گروه با کلید رشته‌ای ذخیره می‌شوند: مقدار بخش ثابت («sales»، «انبار» و…) یا
+از نسخه ۱٫۱۷ ساختار هر گروه می‌تواند درختی باشد: هر مرحله یک والد دارد (یا ریشه است و
+مستقیم بعد از «درخواست اولیه» می‌نشیند) و اگر گره‌ای چند فرزند داشته باشد، درخواست‌های
+گروه می‌توانند به‌طور همزمان و مجزا به چند مرحله ارسال شوند (شاخه‌های موازی). برگ‌های
+درخت در گذارِ تایید به‌طور خودکار به «تائید نهایی» ختم می‌شوند؛ یعنی تائید نهایی همیشه
+پایان مشترک همه خطوط جریان است.
+ورودی خطی (``sections``) هم پذیرفته می‌شود — هر مرحله فرزند مرحله قبلش می‌شود (رفتار
+نسخه‌های قبل). مراحل با کلید رشته‌ای ذخیره می‌شوند: مقدار بخش ثابت («sales» و…) یا
 «unit:{id}» برای واحد سفارشی تعریف‌شده در /api/stage-units.
 «گروه اصلی» گروه پیش‌فرض سیستم است — مراحلش توسط ادمین قابل افزودن/کم‌کردن است
 ولی حذف کل گروه ممکن نیست و نام آن ثابت می‌ماند."""
@@ -12,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import MIDDLE_SECTION_KEYS, Role, Section, StageGroup, StageGroupItem, StageUnit, User, WorkRequest, parse_stage_key
-from ..schemas import StageGroupIn, StageGroupOut
+from ..schemas import GroupItemIn, StageGroupIn, StageGroupOut
 
 router = APIRouter(prefix="/api/stage-groups", tags=["stage-groups"])
 
@@ -27,7 +31,8 @@ def _out(group: StageGroup) -> StageGroupOut:
         id=group.id,
         name=group.name,
         is_default=group.is_default,
-        sections=[it.stage_key for it in group.items],
+        sections=group.sections,
+        tree=[{"key": n["key"], "parent": n["parent"]} for n in group.tree],
         created_at=group.created_at,
     )
 
@@ -58,6 +63,49 @@ def _validate_keys(db: Session, keys) -> list[str]:
     return seen
 
 
+def _normalize_nodes(db: Session, body: StageGroupIn) -> tuple[list[dict], bool]:
+    """نرمال‌سازی ورودی گروه به گره‌های درختی {key, parent} — ورودی tree ملاک است و
+    ورودی خطی sections به زنجیره تبدیل می‌شود (هر مرحله فرزند مرحله قبل)؛ خروجی دوم
+    نشان می‌دهد آیا ساختار صریح درختی داده شده است (برچسب has_custom_tree گروه)"""
+    if body.tree is not None:
+        raw_keys = _validate_keys(db, [n.key for n in body.tree])
+        nodes: list[dict] = []
+        for i, node in enumerate(body.tree):
+            key = (node.key or "").strip()
+            parent = (node.parent or "").strip() or None
+            if parent is not None:
+                if parent not in raw_keys[:i]:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"والد مرحله «{key}» باید پیش از خودش در فهرست آمده باشد — کلید والد ناموجود یا نادرست است",
+                    )
+            nodes.append({"key": key, "parent": parent})
+        return nodes, True
+    keys = _validate_keys(db, body.sections or [])
+    nodes = []
+    prev: str | None = None
+    for key in keys:
+        nodes.append({"key": key, "parent": prev})
+        prev = key
+    return nodes, False
+
+
+def _replace_items(db: Session, grp: StageGroup, nodes: list[dict]) -> None:
+    """بازنویسی مراحل گروه با ساختار درختی داده‌شده — والد هر گره با شناسه ردیف والدِ
+    پیش‌تر ثبت‌شده پر می‌شود (والد همیشه پیش از فرزند در فهرست است)"""
+    db.query(StageGroupItem).filter(StageGroupItem.group_id == grp.id).delete()
+    db.flush()
+    ids: dict[str, int] = {}
+    for pos, node in enumerate(nodes):
+        it = StageGroupItem(group_id=grp.id, stage_key=node["key"], position=pos)
+        db.add(it)
+        db.flush()
+        ids[node["key"]] = it.id
+    for node in nodes:
+        if node["parent"] is not None:
+            db.query(StageGroupItem).filter(StageGroupItem.id == ids[node["key"]]).update({"parent_id": ids[node["parent"]]})
+
+
 def _get_group(db: Session, group_id: int) -> StageGroup:
     grp = db.get(StageGroup, group_id)
     if grp is None:
@@ -68,24 +116,24 @@ def _get_group(db: Session, group_id: int) -> StageGroup:
 @router.get("", response_model=list[StageGroupOut])
 def list_groups(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """فهرست گروه‌های مراحل — برای همه کاربران (فرم ثبت درخواست و نوار مراحل لازم دارد)؛
-    گروه پیش‌فرض سیستم اول نمایش داده می‌شود"""
+    گروه پیش‌فرض سیستم اول نمایش داده می‌شود؛ tree ساختار درختی هر گروه است"""
     groups = db.query(StageGroup).order_by(StageGroup.is_default.desc(), StageGroup.id).all()
     return [_out(g) for g in groups]
 
 
 @router.post("", response_model=StageGroupOut, status_code=201)
 def create_group(body: StageGroupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """تعریف گروه مراحل جدید توسط ادمین — نام یکتا + ترتیب مراحل جریان (بخش ثابت یا واحد سفارشی)"""
+    """تعریف گروه مراحل جدید توسط ادمین — نام یکتا + ساختار جریان؛ با ``tree`` ساختار درختی
+    (گره‌های {key, parent}) و با ``sections`` جریان خطی تعریف می‌شود"""
     _require_manager(user)
     name = body.name.strip()
     if db.query(StageGroup).filter(StageGroup.name == name).first():
         raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
-    keys = _validate_keys(db, body.sections)
-    grp = StageGroup(name=name, is_default=False, created_by=user.id)
+    nodes, is_custom_tree = _normalize_nodes(db, body)
+    grp = StageGroup(name=name, is_default=False, created_by=user.id, has_custom_tree=is_custom_tree)
     db.add(grp)
     db.flush()
-    for pos, key in enumerate(keys):
-        db.add(StageGroupItem(group_id=grp.id, stage_key=key, position=pos))
+    _replace_items(db, grp, nodes)
     db.commit()
     db.refresh(grp)
     return _out(grp)
@@ -93,7 +141,7 @@ def create_group(body: StageGroupIn, user: User = Depends(get_current_user), db:
 
 @router.patch("/{group_id}", response_model=StageGroupOut)
 def update_group(group_id: int, body: StageGroupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """ویرایش گروه مراحل توسط ادمین — افزودن/کم‌کردن و جابه‌جایی مراحل جریان؛
+    """ویرایش گروه مراحل توسط ادمین — افزودن/کم‌کردن، جابه‌جایی و تغییر ساختار درختی جریان؛
     «گروه اصلی» پیش‌فرض هم قابل ویرایش است (فقط مراحلش تغییر می‌کند و نامش ثابت می‌ماند)
     ولی حذف آن همیشه ممنوع است"""
     _require_manager(user)
@@ -106,10 +154,10 @@ def update_group(group_id: int, body: StageGroupIn, user: User = Depends(get_cur
         duplicate = db.query(StageGroup).filter(StageGroup.name == name, StageGroup.id != grp.id).first()
         if duplicate:
             raise HTTPException(status_code=400, detail="گروهی با این نام از قبل وجود دارد — نام دیگری انتخاب کنید")
-    keys = _validate_keys(db, body.sections)
-    db.query(StageGroupItem).filter(StageGroupItem.group_id == grp.id).delete()
-    for pos, key in enumerate(keys):
-        db.add(StageGroupItem(group_id=grp.id, stage_key=key, position=pos))
+    nodes, is_custom_tree = _normalize_nodes(db, body)
+    grp.name = name
+    grp.has_custom_tree = grp.has_custom_tree or is_custom_tree
+    _replace_items(db, grp, nodes)
     db.commit()
     db.refresh(grp)
     return _out(grp)

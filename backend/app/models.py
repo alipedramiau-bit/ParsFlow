@@ -177,6 +177,16 @@ class WorkRequest(Base):
     stage_notes: Mapped[list["StageNote"]] = relationship(
         back_populates="request", cascade="all, delete-orphan", order_by="StageNote.id"
     )
+    branches: Mapped[list["RequestBranch"]] = relationship(
+        back_populates="request", cascade="all, delete-orphan", order_by="RequestBranch.id"
+    )
+
+    @property
+    def active_branch_keys(self) -> list[str]:
+        """کلید مراحل فعال درخواست — مراحل سرشاخه‌های در جریان؛ در جریان تک‌مسیره همان
+        یک کلید (برابر مرحله جاری) است و پس از انشعاب درختی چند کلید موازی می‌شود.
+        برای درخواست‌های تکمیل‌شده یا ردشده فهرست خالی است"""
+        return [b.stage_key for b in self.branches if b.is_active]
 
     @property
     def stage_opinions(self) -> list["StageOpinion"]:
@@ -207,11 +217,11 @@ class WorkRequest(Base):
 
     @property
     def group_keys(self) -> list[str]:
-        """کلیدهای میانی جریان این درخواست به‌ترتیب — از گروه مراحل انتخابی؛ کلید هر مرحله
-        مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای واحد سفارشی است؛
-        درخواست‌های قدیمی (بدون گروه) روی ترتیب گروه اصلی می‌روند"""
+        """کلیدهای میانی جریان این درخواست به‌ترتیب DFS (والد پیش از فرزندان) — از گروه
+        مراحل انتخابی؛ کلید هر مرحله مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای
+        واحد سفارشی است؛ درخواست‌های قدیمی (بدون گروه) روی ترتیب گروه اصلی می‌روند"""
         if self.stage_group is not None and self.stage_group.items:
-            return [it.stage_key for it in self.stage_group.items]
+            return list(self.stage_group.sections)
         return list(self.DEFAULT_FLOW_KEYS)
 
     @property
@@ -221,8 +231,36 @@ class WorkRequest(Base):
 
     @property
     def stage_group_sections(self) -> list[str]:
-        """کلید بخش‌های میانی جریان این درخواست به‌ترتیب — خروجی API برای نوار مراحل و دراپ‌داون مقصد"""
+        """کلید بخش‌های میانی جریان این درخواست به‌ترتیب DFS — خروجی API برای نوار مراحل و دراپ‌داون مقصد"""
         return self.group_keys
+
+    @property
+    def stage_group_tree(self) -> list[dict]:
+        """ساختار درختی گروه مراحل این درخواست به‌ترتیب DFS — هر آیتم {key, parent};
+        parent کلید مرحله والد یا None برای ریشه (مستقیم بعد از «درخواست اولیه»)؛
+        برگ‌های درخت به‌طور خودکار به «تائید نهایی» ختم می‌شوند. گروه‌های خطی زنجیره‌ای دیده می‌شوند"""
+        items = sorted(self.stage_group.items, key=lambda it: it.position) if (self.stage_group is not None and self.stage_group.items) else []
+        out: list[dict] = []
+        if not items:
+            prev: str | None = None
+            for k in self.group_keys:
+                out.append({"key": k, "parent": prev})
+                prev = k
+            return out
+
+        def emit(it: "StageGroupItem", parent_key: str | None) -> None:
+            out.append({"key": it.stage_key, "parent": parent_key})
+            for ch in sorted((c for c in items if c.parent_id == it.id), key=lambda c: c.position):
+                emit(ch, it.stage_key)
+
+        for it in items:
+            if it.parent_id is None:
+                emit(it, None)
+        emitted = {o["key"] for o in out}
+        for it in items:  # گره‌های یتیم (والد ناموجود — نباید رخ دهد) مثل ریشه نمایش داده می‌شوند
+            if it.stage_key not in emitted:
+                out.append({"key": it.stage_key, "parent": None})
+        return out
 
     # اقدام‌هایی که جابه‌جایی بین مراحل‌اند — مبنای محاسبه زمان اجرا (لاگ‌های تایمر/وضعیت مرحله جابه‌جایی نیستند)؛
     # «unit» اقدام گذار در واحدهای سفارشی است
@@ -315,6 +353,36 @@ class StageLog(Base):
         if self.from_status == Status.custom_stage:
             return unit_key(self.from_unit_id)
         return self.from_status.value if self.from_status in WorkRequest._STATUS_SECTION else None
+
+
+class RequestBranch(Base):
+    """شاخه موازی چرخه کار یک درخواست (نسخه ۱٫۱۷ — جریان درختی).
+
+    وقتی گره فعلی درخت چند فرزند دارد، کاربرِ همان مرحله می‌تواند درخواست را به‌طور
+    همزمان و مجزا به دو یا چند فرزند بفرستد — برای هر مقصد یک شاخه فعال ساخته می‌شود
+    که مستقل پیش می‌رود: کاربران همان بخش آن را در صف می‌بینند، برایش تایمر/نظر/وضعیت
+    کاری ثبت می‌کنند و با اقدام بخشِ خودش تایید یا ردش می‌کنند.
+
+    is_active شاخه در جریان است | is_done شاخه به پایان خط خودش (برگ درخت) رسیده
+    و منتظر بقیه شاخه‌هاست | is_rejected شاخه در همان بخش رد شده. وقتی همه شاخه‌ها
+    یا done یا rejected شوند، درخواست به تائید نهایی می‌رود (اگر شاخه done داشته باشد)
+    یا ردشده تمام می‌شود (اگر همه رد شده باشند).
+    ستون status خود درخواست همیشه آخرین شاخه اقدام‌شده را آینه می‌کند تا فهرست‌ها و
+    گزارش‌های فعلی بدون تغییر کار کنند."""
+
+    __tablename__ = "request_branches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("work_requests.id"), index=True)
+    stage_key: Mapped[str] = mapped_column(String(40))  # کلید مرحله فعلی این شاخه — بخش ثابت یا «unit:{id}»
+    is_active: Mapped[bool] = mapped_column(default=True)   # در جریان
+    is_done: Mapped[bool] = mapped_column(default=False)    # به پایان خط خودش رسید (برگ درخت)
+    is_rejected: Mapped[bool] = mapped_column(default=False)  # در همین شاخه رد شد
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    request: Mapped["WorkRequest"] = relationship(back_populates="branches")
+    creator: Mapped["User | None"] = relationship(foreign_keys=[created_by])
 
 
 class StageOpinion(Base):
@@ -479,6 +547,10 @@ class StageGroup(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)
     is_default: Mapped[bool] = mapped_column(default=False)  # گروه اصلی — محافظت‌شده
+    # پرچم تعریف صریحِ درخت (نسخه ۱٫۱۷) — گروه‌هایی که ادمین با ورودی tree ساخته/ویرایش کرده
+    # است؛ مهاجرت زنجیره‌ای استارتاپ فقط گروه‌های قدیمیِ فاقد این پرچم را لمس می‌کند تا
+    # ساختار ستاره‌ای عمدی (همه مراحل ریشه) با هر ری‌استارت به زنجیره تبدیل نشود
+    has_custom_tree: Mapped[bool] = mapped_column(default=False)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -487,14 +559,53 @@ class StageGroup(Base):
     )
 
     @property
+    def tree(self) -> list[dict]:
+        """ساختار درختی گروه به‌ترتیب DFS — هر آیتم {key, parent}؛ parent کلید مرحله والد
+        یا None برای ریشه (مستقیم بعد از درخواست اولیه)؛ گره یتیم مثل ریشه دیده می‌شود"""
+        items = sorted(self.items, key=lambda it: it.position)
+        by_id = {it.id: it for it in items}
+        out: list[dict] = []
+
+        def emit(it: StageGroupItem, parent_key: str | None) -> None:
+            out.append({"key": it.stage_key, "parent": parent_key})
+            for ch in sorted((c for c in items if c.parent_id == it.id), key=lambda c: c.position):
+                emit(ch, it.stage_key)
+
+        for it in items:
+            if it.parent_id is None or it.parent_id not in by_id:
+                emit(it, None)
+        return out
+
+    @property
     def sections(self) -> list[str]:
-        """کلید مراحل گروه به‌ترتیب — خروجی API؛ مقدار بخش ثابت یا «unit:{id}» برای واحد سفارشی"""
-        return [it.stage_key for it in self.items]
+        """کلید مراحل گروه به‌ترتیب DFS (والد پیش از فرزندانش) — خروجی API؛ مقدار بخش ثابت
+        یا «unit:{id}» برای واحد سفارشی؛ گره‌های یتیم هم در انتها مثل ریشه می‌آیند"""
+        items = sorted(self.items, key=lambda it: it.position)
+        out: list[str] = []
+
+        def emit(it: StageGroupItem) -> None:
+            out.append(it.stage_key)
+            for ch in sorted((c for c in items if c.parent_id == it.id), key=lambda c: c.position):
+                emit(ch)
+
+        for it in items:
+            if it.parent_id is None:
+                emit(it)
+        for it in items:  # گره یتیم (والد ناموجود) — در خروجی نمی‌باید رخ دهد ولی محفوظ می‌ماند
+            if it.stage_key not in out:
+                out.append(it.stage_key)
+        return out
 
 
 class StageGroupItem(Base):
-    """یک مرحله از یک گروه مراحل — position ترتیب آن در جریان (از صفر)؛ stage_key کلید مرحله است:
-    مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای واحد سفارشی تعریف‌شده توسط ادمین"""
+    """یک مرحله از یک گروه مراحل — stage_key کلید مرحله است:
+    مقدار بخش ثابت («sales» و…) یا «unit:{id}» برای واحد سفارشی تعریف‌شده توسط ادمین.
+
+    از نسخه ۱٫۱۷ گروه می‌تواند درختی باشد: parent_id والدِ این مرحله را نشان می‌دهد
+    (شناسه ردیف مرحله والد از همان گروه)؛ None یعنی مرحله ریشه است و مستقیم بعد از
+    «درخواست اولیه» می‌نشیند. فرزندان هر والد با position به‌ترتیب می‌آیند؛ آخرین
+    برگِ هر خط جریان به‌طور خودکار به «تائید نهایی» ختم می‌شود. گروه‌های خطی قدیمی
+    زنجیره‌ای مهاجرت داده می‌شوند (والد هر مرحله، مرحله قبلی آن است)."""
 
     __tablename__ = "stage_group_items"
     __table_args__ = (UniqueConstraint("group_id", "stage_key", name="uq_group_stage_key"),)
@@ -503,8 +614,10 @@ class StageGroupItem(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("stage_groups.id"))
     stage_key: Mapped[str] = mapped_column(String(40))
     position: Mapped[int]
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("stage_group_items.id"), nullable=True)  # والد درختی — None یعنی ریشه
 
     group: Mapped["StageGroup"] = relationship(back_populates="items")
+    parent: Mapped["StageGroupItem | None"] = relationship(remote_side=[id])
 
 
 class StageUnit(Base):

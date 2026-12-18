@@ -139,13 +139,15 @@ async def restore_backup(file: UploadFile = File(...), user=Depends(get_current_
     # سازگاری دیتابیس بازیابی‌شده از نسخه‌های قدیمی‌تر: ستون‌های مدلِ نسخه جاری به جدول‌های
     # موجود اضافه می‌شود (create_all جدول موجود را تغییر نمی‌دهد) و درخواست‌های فاقد شماره،
     # شماره ۶ رقمی می‌گیرند — وگرنه همه کوئری‌های نسخه جدید با «no such column» می‌شکند
-    from ..main import _backfill_request_codes, _migrate_additive, _rebuild_group_items, _rebuild_stage_tables
+    from ..main import _backfill_group_tree, _backfill_request_branches, _backfill_request_codes, _migrate_additive, _rebuild_group_items, _rebuild_stage_tables
 
     # بازسازی جدول‌های قدیمی پیش از مهاجرت افزاینده — همان ترتیب استارتاپ سرور
     _rebuild_group_items()
     _rebuild_stage_tables()
     _migrate_additive()
     _backfill_request_codes()
+    _backfill_group_tree()
+    _backfill_request_branches()
 
     # جایگزینی ضمیمه‌ها — فقط مسیرهای امن درون پوشه uploads
     for child in UPLOAD_DIR.iterdir():

@@ -11,23 +11,46 @@ const MIDDLE = [
   { key: 'finance', label: 'مالی' },
 ]
 
-const EMPTY = { name: '', sections: [] }
+const EMPTY = { name: '', sections: [], parents: {} }
 
 // کلید استپر تائید نهایی در نوار مراحل با کلید وضعیت final_approval آمده
 const STEP_EDGE = { initial: 'درخواست اولیه', final_approval: 'تائید نهایی' }
 
-/** نوار مراحل یک گروه به شکل نوار چرخه کار — درخواست اولیه و تائید نهایی همیشه ابتدا و انتها */
-function GroupFlow({ sections, units }) {
-  const keys = ['initial', ...(sections || []), 'final_approval']
+/** پیش‌نمایش درخت جریان یک گروه — ریشه‌ها بعد از «درخواست اولیه» و هر فرزند تودرتوی زیر والد؛
+    گره‌های چندفرزندی با نشان انشا مشخص می‌شوند و تائید نهایی پایان مشترک همه برگ‌هاست */
+function TreeFlow({ nodes, units }) {
+  const kids = {}
+  ;(nodes || []).forEach((n) => {
+    const p = n.parent || 'initial'
+    ;(kids[p] = kids[p] || []).push(n.key)
+  })
+  const rows = []
+  const walk = (key, depth) =>
+    (kids[key] || []).forEach((k) => {
+      rows.push({ key: k, depth })
+      walk(k, depth + 1)
+    })
+  walk('initial', 0)
+  const parentOf = Object.fromEntries((nodes || []).map((n) => [n.key, n.parent]))
   return (
-    <div className="miniflow">
-      {keys.map((s, i) => (
-        <span key={s} className="mfstep">
-          <span className={`mfdot ${i === 0 || i === keys.length - 1 ? 'mfedge' : ''}`}>{faDigits(i + 1)}</span>
-          <span className="mflabel">{STEP_EDGE[s] || stageShort(units, s)}</span>
-          {i < keys.length - 1 && <span className="mfline" />}
-        </span>
+    <div className="treepreview">
+      {rows.map((r) => (
+        <div key={r.key} className="treenode" style={{ marginInlineStart: `${r.depth * 1.8}rem` }}>
+          <span className="treenum">{faDigits(rows.indexOf(r) + 1)}</span>
+          <span className="treelabel">{STEP_EDGE[r.key] || stageShort(units, r.key)}</span>
+          <span className="muted small">
+            {r.depth === 0 ? 'پس از «درخواست اولیه»' : `↳ زیرمجموعهٔ «${STEP_EDGE[parentOf[r.key]] || stageShort(units, parentOf[r.key])}»`}
+          </span>
+          {(kids[r.key] || []).length > 1 && (
+            <span className="treefork">⎇ انشا به {(kids[r.key] || []).length.toLocaleString('fa-IR')} شاخه — ارسال مجزا به هر فرزند</span>
+          )}
+        </div>
       ))}
+      <div className="treenode finalrow">
+        <span className="treenum">✓</span>
+        <span className="treelabel">تائید نهایی</span>
+        <span className="muted small">پایان مشترک همه شاخه‌ها</span>
+      </div>
     </div>
   )
 }
@@ -63,17 +86,28 @@ export default function StageGroups({ onBack }) {
 
   function addSection(key) {
     if (form.sections.includes(key)) return
-    setForm({ ...form, sections: [...form.sections, key] })
+    setForm({ ...form, sections: [...form.sections, key], parents: { ...form.parents, [key]: null } })
   }
   function move(idx, dir) {
     const arr = [...form.sections]
     const j = idx + dir
     if (j < 0 || j >= arr.length) return
     ;[arr[idx], arr[j]] = [arr[j], arr[idx]]
-    setForm({ ...form, sections: arr })
+    // اگر با جابه‌جایی، والدی بعد از فرزندش قرار گرفت پیوند والد قطع می‌شود تا ساختار معتبر بماند
+    const parents = { ...form.parents }
+    arr.forEach((k, i) => {
+      if (parents[k] && arr.indexOf(parents[k]) > i) parents[k] = null
+    })
+    setForm({ ...form, sections: arr, parents })
   }
   function removeSection(key) {
-    setForm({ ...form, sections: form.sections.filter((s) => s !== key) })
+    const parents = { ...form.parents }
+    delete parents[key]
+    // فرزندان مرحله حذف‌شده به شروع جریان برمی‌گردند تا والد ناموجود نمانند
+    form.sections.forEach((k) => {
+      if (k !== key && parents[k] === key) parents[k] = null
+    })
+    setForm({ ...form, sections: form.sections.filter((s) => s !== key), parents })
   }
 
   // ---------- واحدهای سفارشی ----------
@@ -134,7 +168,10 @@ export default function StageGroups({ onBack }) {
     setError('')
     setMsg('')
     try {
-      const body = { name: editingDefault ? 'گروه اصلی' : form.name, sections: form.sections }
+      const body = {
+        name: editingDefault ? 'گروه اصلی' : form.name,
+        tree: form.sections.map((k) => ({ key: k, parent: form.parents[k] || null })),
+      }
       if (editingId) {
         await api(`/stage-groups/${editingId}`, { method: 'PATCH', body })
         setMsg(`گروه مراحل «${editingDefault ? 'گروه اصلی' : form.name}» ویرایش شد`)
@@ -182,7 +219,7 @@ export default function StageGroups({ onBack }) {
         <div>
           <h1>گروه‌های مراحل و واحدهای سفارشی</h1>
           <p className="muted">
-            هر گروه، ترتیب مراحل چرخه کار را تعیین می‌کند — درخواست اولیه و تائید نهایی همیشه ابتدا و انتهای جریان‌اند. علاوه بر بخش‌های ثابت (فروش، انبار، فنی، مالی) می‌توانید واحدهای سفارشی بسازید (مثل واحد خرید یا کارگاه)، نامشان را ویرایش یا حذفشان کنید و در جریان هر گروه کنار بخش‌های ثابت بگذارید. در فرم ثبت درخواست، با تغییر گروه، مراحل همان گروه دیده می‌شود و درخواست روی جریان گروه خودش پیش می‌رود. «گروه اصلی» پیش‌فرض سیستم است — حذف آن ممکن نیست ولی مراحلش قابل ویرایش است.
+            هر گروه، ساختار چرخه کار را تعیین می‌کند — از نسخه ۱٫۱۷ ساختار می‌تواند <strong>درختی</strong> باشد: برای هر مرحله والدش را انتخاب کنید و اگر گره‌ای چند فرزند داشته باشد، درخواست می‌تواند به‌طور همزمان و مجزا به هر فرزند ارسال شود (شاخه‌های موازی که هر کدام مستقل تایید/رد می‌شوند) و تائید نهایی پایان مشترک همه شاخه‌هاست. علاوه بر بخش‌های ثابت (فروش، انبار، فنی، مالی) می‌توانید واحدهای سفارشی بسازید (مثل واحد خرید یا کارگاه) و در درخت هر گروه بگذارید. «گروه اصلی» پیش‌فرض سیستم است — حذف آن ممکن نیست ولی مراحلش قابل ویرایش است.
           </p>
         </div>
         <button className="btn ghost back" onClick={onBack}>
@@ -259,7 +296,7 @@ export default function StageGroups({ onBack }) {
           />
           {editingDefault && <p className="muted small">نام «گروه اصلی» ثابت است؛ فقط مراحل جریان را اضافه/کم کنید یا جابه‌جا کنید.</p>}
           <label>
-            مراحل جریان <span className="muted">(به‌ترتیب — کلیک روی نام برای افزودن)</span>
+            مراحل جریان <span className="muted">(به‌ترتیب — کلیک روی نام برای افزودن؛ برای هر مرحله والدش را انتخاب کنید تا درخت ساخته شود)</span>
           </label>
           <div className="stageadder">
             {MIDDLE.filter((m) => !form.sections.includes(m.key)).map((m) => (
@@ -286,7 +323,7 @@ export default function StageGroups({ onBack }) {
             )}
           </div>
           <div className="stageorder">
-            {form.sections.length === 0 && <div className="muted small">هنوز مرحله‌ای اضافه نشده — حداقل یک بخش لازم است. ابتدا و انتهای جریان خودکار «درخواست اولیه» و «تائید نهایی» است.</div>}
+            {form.sections.length === 0 && <div className="muted small">هنوز مرحله‌ای اضافه نشده — حداقل یک بخش لازم است. ابتدای جریان خودکار «درخواست اولیه» و پایان مشترک همه شاخه‌ها «تائید نهایی» است.</div>}
             {form.sections.map((s, i) => (
               <span key={s} className={`orderchip ${isUnitKey(s) ? 'unitchip' : ''}`}>
                 {faDigits(i + 1)}. {stageShort(units, s)}
@@ -302,6 +339,23 @@ export default function StageGroups({ onBack }) {
                     ✏️
                   </button>
                 )}
+                <select
+                  className="parentsel"
+                  title="والد این مرحله در درخت جریان"
+                  value={form.parents[s] || ''}
+                  disabled={busy}
+                  onChange={(e) => setForm({ ...form, parents: { ...form.parents, [s]: e.target.value || null } })}
+                >
+                  <option value="">شروع جریان</option>
+                  {form.sections
+                    .slice(0, i)
+                    .filter((p) => p !== s)
+                    .map((p) => (
+                      <option key={p} value={p}>
+                        زیرمجموعهٔ {stageShort(units, p)}
+                      </option>
+                    ))}
+                </select>
                 <button type="button" title="بالا" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                 <button type="button" title="پایین" disabled={i === form.sections.length - 1} onClick={() => move(i, 1)}>↓</button>
                 <button type="button" title="حذف" onClick={() => removeSection(s)}>✕</button>
@@ -310,8 +364,8 @@ export default function StageGroups({ onBack }) {
           </div>
           {form.sections.length > 0 && (
             <div className="flowpreviewwrap">
-              <div className="muted small">پیش‌نمایش جریان:</div>
-              <GroupFlow sections={form.sections} units={units} />
+              <div className="muted small">پیش‌نمایش درخت جریان:</div>
+              <TreeFlow nodes={form.sections.map((k) => ({ key: k, parent: form.parents[k] || null }))} units={units} />
             </div>
           )}
           <div className="formactions">
@@ -349,7 +403,11 @@ export default function StageGroups({ onBack }) {
                 onClick={() => {
                   setEditingId(g.id)
                   setEditingDefault(g.is_default)
-                  setForm({ name: g.name, sections: [...g.sections] })
+                  setForm({
+                    name: g.name,
+                    sections: [...g.sections],
+                    parents: Object.fromEntries((g.tree || g.sections.map((k) => ({ key: k, parent: null }))).map((n) => [n.key, n.parent])),
+                  })
                   window.scrollTo({ top: 0, behavior: 'smooth' })
                 }}
               >
@@ -362,10 +420,7 @@ export default function StageGroups({ onBack }) {
               )}
             </span>
           </div>
-          <GroupFlow sections={g.sections} units={units} />
-          <div className="muted small">
-            جریان: درخواست اولیه ← {g.sections.map((s) => stageShort(units, s)).join(' ← ') || '—'} ← تائید نهایی
-          </div>
+          <TreeFlow nodes={g.tree || g.sections.map((k) => ({ key: k, parent: null }))} units={units} />
         </div>
       ))}
       {groups !== null && groups.length === 0 && <div className="muted small">هنوز گروهی تعریف نشده است.</div>}

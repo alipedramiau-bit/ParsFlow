@@ -2325,3 +2325,125 @@ button.sschip.opt.sel {
     max-height: 280px;
   }
 }
+
+/* ---------- جریان درختی (نسخه ۱٫۱۷) ---------- */
+/* تودرتویی فرزندان در نوار مراحل — هر سطح عمق یک گام به جلو */
+.step[data-depth='1'] {
+  margin-inline-start: 1.8rem;
+}
+.step[data-depth='2'] {
+  margin-inline-start: 3.6rem;
+}
+.step[data-depth='3'] {
+  margin-inline-start: 5.4rem;
+}
+.stepparent {
+  font-size: 0.62rem;
+  color: #7a839c;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.stepfork {
+  font-size: 0.62rem;
+  color: #b06a00;
+  background: #fff4e0;
+  border: 1px solid #f0d9ac;
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-top: 3px;
+  white-space: nowrap;
+}
+/* بنر شاخه‌های موازی پس از انشعاب */
+.branchnote {
+  background: #eef4ff;
+  border: 1px solid #c9d9f5;
+  color: #23457e;
+}
+/* چک‌باکس‌های ارسال مجزا به فرزندان در جعبه اقدام */
+.forkbox {
+  margin-bottom: 10px;
+}
+.forkchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.forkchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid #d6dbe6;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  background: #fbfcfe;
+  user-select: none;
+}
+.forkchip:hover {
+  border-color: #9fb2d8;
+}
+.forkchip.sel {
+  border-color: #c8102e;
+  background: #fdecef;
+  color: #8a0c20;
+  font-weight: 600;
+}
+.forkchip input {
+  accent-color: #c8102e;
+  margin: 0;
+}
+/* انتخاب والد مرحله در ویرایشگر گروه‌های مراحل */
+.parentsel {
+  border: 1px solid #d6dbe6;
+  border-radius: 8px;
+  font-size: 0.68rem;
+  padding: 2px 4px;
+  background: #fff;
+  max-width: 10.5rem;
+}
+/* پیش‌نمایش درخت جریان در گروه‌های مراحل */
+.treepreview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #f7f9fd;
+  border: 1px dashed #d5dcea;
+  border-radius: 10px;
+}
+.treenode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.treenum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #102968;
+  color: #fff;
+  font-size: 0.68rem;
+}
+.treenode.finalrow .treenum {
+  background: #1c8a4b;
+}
+.treelabel {
+  font-weight: 700;
+  color: #22304d;
+}
+.treefork {
+  font-size: 0.66rem;
+  color: #b06a00;
+  background: #fff4e0;
+  border: 1px solid #f0d9ac;
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}

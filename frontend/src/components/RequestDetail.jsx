@@ -53,6 +53,28 @@ const STATUS_SECTION = {
   final_approval: 'final',
 }
 
+/** انتخاب فرزندان برای «ارسال مجزا و همزمان» — فقط وقتی گره فعلی بیش از یک فرزند دارد نمایش داده می‌شود؛
+    هر فرزند تیک‌خورده یک شاخهٔ موازی جداگانه می‌سازد (جریان درختی نسخه ۱٫۱۷) */
+function ForkPicker({ stage, childrenKeys, forkMap, toggleFork, units }) {
+  if (!childrenKeys || childrenKeys.length < 2) return null
+  const sel = forkMap[stage] || []
+  return (
+    <div className="forkbox">
+      <span className="inlabel">
+        ارسال مجزا به مراحل بعدی <span className="muted">(هر انتخاب تیک‌خورده یک شاخهٔ جداگانهٔ موازی می‌سازد — می‌توانید هر دو را همزمان بفرستید)</span>
+      </span>
+      <div className="forkchips">
+        {childrenKeys.map((k) => (
+          <label key={k} className={`forkchip ${sel.includes(k) ? 'sel' : ''}`}>
+            <input type="checkbox" checked={sel.includes(k)} onChange={() => toggleFork(stage, k)} />
+            {stageLabel(units, k)}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function RequestDetail({ user, id, onBack }) {
   const [req, setReq] = useState(null)
   const units = useUnits()
@@ -106,6 +128,8 @@ export default function RequestDetail({ user, id, onBack }) {
   const [note, setNote] = useState('')
   const [upFiles, setUpFiles] = useState([])
   const [target, setTarget] = useState('') // مقصد انتخابی در دراپ‌داون «انتقال به مرحله»
+  // انتخاب شاخه‌های ارسال مجزا — به ازای هر مرحلهِ با چند فرزند: {کلید مرحله: [فرزندهای تیک‌خورده]}
+  const [forkMap, setForkMap] = useState({})
 
   async function load(showErr = true) {
     try {
@@ -137,9 +161,10 @@ export default function RequestDetail({ user, id, onBack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
-  // با تغییر وضعیت درخواست، انتخاب مقصد به پیش‌فرض (مرحله بعدی) برمی‌گردد
+  // با تغییر وضعیت درخواست، انتخاب مقصد و تیک شاخه‌ها به پیش‌فرض برمی‌گردد
   useEffect(() => {
     setTarget('')
+    setForkMap({})
   }, [req?.status])
 
   if (error && !req) return <div className="alert error">{error}</div>
@@ -167,22 +192,42 @@ export default function RequestDetail({ user, id, onBack }) {
   // مرحله‌های امتیازپذیر: هر مرحله‌ای که در تاریخچه این درخواست کار شده (به ترتیب چرخه) — فقط منیجر امتیاز می‌دهد
   // جریان این درخواست از گروه مراحل — کلیدهای مراحل میانی؛ درخواست‌های قدیمی: گروه اصلی
   const groupSecs = req.stage_group_sections?.length ? req.stage_group_sections : ['sales', 'warehouse', 'technical', 'finance']
-  // کلیدهای استپر (وضعیت) به‌ترتیب — درخواست اولیه و تائید نهایی همیشه ابتدا و انتها
+  // ساختار درختی گروه — خروجی API (fallback: زنجیره خطی برای گروه‌های بسیار قدیمی)
+  const treeNodes =
+    req.stage_group_tree && req.stage_group_tree.length ? req.stage_group_tree : groupSecs.map((k, i) => ({ key: k, parent: i === 0 ? null : groupSecs[i - 1] }))
+  // نقشه فرزندان هر گره — ریشه‌ها زیر «initial»؛ برگ‌های درخت به تائید نهایی ختم می‌شوند
+  const childrenMap = {}
+  treeNodes.forEach((n) => {
+    const p = n.parent || 'initial'
+    ;(childrenMap[p] = childrenMap[p] || []).push(n.key)
+  })
+  const childrenOf = (key) => childrenMap[key] || []
+  // عمق هر گره در درخت — برای تودرتوه نشان دادن فرزندان در نوار مراحل
+  const depthOf = {}
+  const depthWalk = (key, d) => (childrenMap[key] || []).forEach((c) => {
+    depthOf[c] = d
+    depthWalk(c, d + 1)
+  })
+  depthOf.initial = 0
+  depthWalk('initial', 1)
+  depthOf.final_approval = 1
+  // کلیدهای استپر (وضعیت) به‌ترتیب DFS — والد پیش از فرزند؛ درخواست اولیه و تائید نهایی ابتدا و انتها
   const flowKeys = ['initial', ...groupSecs, 'final_approval']
-  // مقصد پیش‌فرضِ تایید هر مرحله میانی — مرحله بعد جریان؛ آخرین مرحله گروه → تائید نهایی
-  const nextOf = (sec) => {
-    const i = groupSecs.indexOf(sec)
-    return i >= 0 && i + 1 < groupSecs.length ? groupSecs[i + 1] : 'final_approval'
-  }
-  // زمان اجرا و تکمیل هر مرحله (دقیقه) — زیر همان مرحله در نوار مراحل نمایش داده می‌شود
-  const durations = req.stage_durations || {}
-  const stageIdx = req.status === 'completed' ? flowKeys.length : flowKeys.indexOf(req.status === 'custom_stage' ? `unit:${req.stage_unit_id}` : req.status)
+  // شاخه‌های فعال — در جریان تک‌مسیره همان مرحله جاری است؛ پس از انشعاب چند کلید موازی
+  const activeBranchKeys = (req.branches || []).filter((b) => b.is_active).map((b) => b.stage_key)
+  const currentKeys = activeBranchKeys.length ? activeBranchKeys : curKey && active ? [curKey] : []
+  // مرحله‌های تکمیل‌شده — کلیدی که در تاریخچه از آن خارج شده‌ایم (لاگِ مبدأ)؛ کلید تائید نهایی در لاگ‌ها final است
   const logKey = (l, side) => {
     const st = l[`${side}_status`]
     if (!st) return null
     if (st === 'custom_stage') return `unit:${side === 'to' ? l.to_unit_id : l.from_unit_id}`
     return STATUS_SECTION[st]
   }
+  const exitedKeys = new Set(req.logs.map((l) => logKey(l, 'from')).filter(Boolean))
+  const isNodeDone = (key) => exitedKeys.has(key === 'final_approval' ? 'final' : key)
+  const isNodeCurrent = (key) => currentKeys.includes(key === 'final_approval' ? 'final' : key)
+  // زمان اجرا و تکمیل هر مرحله (دقیقه) — زیر همان مرحله در نوار مراحل نمایش داده می‌شود
+  const durations = req.stage_durations || {}
   const touchedKeys = [...new Set(req.logs.flatMap((l) => [logKey(l, 'from'), logKey(l, 'to')]).filter(Boolean))]
   const scoreableStages = ['initial', ...groupSecs, 'final'].filter((s) => touchedKeys.includes(s))
   const avgScore = scores.length ? scores.reduce((s, x) => s + x.score, 0) / scores.length : null
@@ -419,10 +464,30 @@ export default function RequestDetail({ user, id, onBack }) {
       setBusy(false)
     }
   }
-  // آیا این درخواست الان روی مرحله کلید داده‌شده است و کاربر به آن دسترسی دارد؟
-  const isCurrent = (key) => curKey === key && hasSection(user, key)
+  // آیا این درخواست الان روی شاخهٔ مرحله کلید داده‌شده است و کاربر به آن دسترسی دارد؟
+  const isCurrent = (key) => currentKeys.includes(key) && hasSection(user, key)
+  // مقصد پیش‌فرض تایید یک مرحله — تک‌فرزندِ همان گره در درخت؛ برگ درخت → تائید نهایی
+  const nextOf = (sec) => {
+    const kids = childrenOf(sec)
+    return kids.length === 1 ? kids[0] : kids.length === 0 ? 'final' : null
+  }
+  // تیک/برداشتن تیک یک فرزند برای ارسال مجزا
+  const toggleFork = (stage, kid) =>
+    setForkMap((m) => {
+      const cur = m[stage] || []
+      return { ...m, [stage]: cur.includes(kid) ? cur.filter((x) => x !== kid) : [...cur, kid] }
+    })
+  // بدنه ارسال اقدام یک مرحله — اگر فرزندی تیک خورده باشد ارسال مجزا با to_stages انجام می‌شود
+  const actionBody = (stage, nextKey) => {
+    const sel = forkMap[stage] || []
+    const body = { approve: true, note }
+    if (sel.length) body.to_stages = sel
+    else body.to_stage = dest(nextKey)
+    return body
+  }
+  const forkCount = (stage) => (forkMap[stage] || []).length
 
-  // دراپ‌داون «انتقال به مرحله»: فقط مراحل جریانِ گروه این درخواست به‌جز مرحله فعلی — پیش‌فرض: مرحله بعدی
+  // دراپ‌داون «انتقال به مرحله»: فقط مراحل جریانِ گروه این درخواست به‌جز مرحله فعلی — پیش‌فرض: مرحله بعد
   function destinationSelect(currentKey, nextKey) {
     const allowed = ['initial', ...groupSecs, 'final']
     return (
@@ -447,6 +512,15 @@ export default function RequestDetail({ user, id, onBack }) {
   // مقصد ثبت اقدام — target انتخاب کاربر؛ خالی یعنی پیش‌فرض (nextKey یک کلید مرحله است)
   const dest = (nextKey) => target || nextKey
   const destMsg = (nextKey) => `ثبت شد؛ ارجاع به «${stageShort(units, dest(nextKey))}»`
+  // برچسب مقصد روی دکمه اقدام — وقتی گره چندفرزند است و هنوز مقصدی انتخاب نشده
+  const destLabel = (nextKey) => stageShort(units, dest(nextKey)) || 'مقصد انتخابی از فهرست'
+  // پیام موفقیت اقدام با درنظرگرفتن تیک ارسال مجزا
+  const actionMsg = (stage, nextKey) => {
+    const sel = forkMap[stage] || []
+    if (sel.length > 1) return `ثبت شد؛ ارسال مجزا به ${sel.length.toLocaleString('fa-IR')} شاخه: ${sel.map((k) => stageShort(units, k)).join(' و ')}`
+    if (sel.length === 1) return `ثبت شد؛ ارجاع به «${stageShort(units, sel[0])}»`
+    return nextKey ? destMsg(nextKey) : 'ثبت شد'
+  }
 
   return (
     <div className="detail">
@@ -493,21 +567,37 @@ export default function RequestDetail({ user, id, onBack }) {
         </div>
       )}
 
-      {/* نوار بخش‌های چرخه کار — زیر هر مرحله تایمر مهلت زمانی/تاریخ ورود + زمان اجرا و تکمیل همان مرحله؛
-          مراحل از گروه مراحلِ درخواست می‌آیند و پس از تکمیل چرخه هم با زمان اجرا دیده می‌شوند */}
-      {stageIdx >= 0 ? (
+      {/* بنر شاخه‌های موازی — پس از انشعاب درختی، مراحل فعال همزمان نشان داده می‌شوند */}
+      {active && activeBranchKeys.length > 1 && (
+        <div className="alert info branchnote">
+          ⎇ این درخواست به‌طور همزمان در{' '}
+          <strong>{activeBranchKeys.length.toLocaleString('fa-IR')} شاخهٔ موازی</strong> در جریان است:{' '}
+          {activeBranchKeys.map((k) => stageShort(units, k)).join('، ')} — هر شاخه مستقل توسط بخش خودش تایید یا رد می‌شود و چرخه با تکمیل همه شاخه‌ها به تائید نهایی می‌رسد.
+        </div>
+      )}
+
+      {/* نوار بخش‌های چرخه کار — ساختار درختی گروه (فرزندان با تودرتویی زیر والد)؛ زیر هر مرحله
+          تایمر مهلت زمانی/تاریخ ورود + زمان اجرا؛ مراحل از گروه مراحلِ درخواست می‌آیند */}
+      {active || req.status === 'completed' ? (
         <div className="stepper card">
           {flowKeys.map((s, i) => {
             const dl = deadlines.find((x) => x.stage_key === (s === 'final_approval' ? 'final' : s))
-            const dur = durations[s]
+            const dur = durations[s === 'final_approval' ? 'final_approval' : s]
+            const depth = depthOf[s] || 0
+            const done = isNodeDone(s)
+            const current = isNodeCurrent(s)
+            const kids = childrenOf(s)
             return (
               <div
                 key={s}
                 ref={(el) => (stepRefs.current[i] = el)}
-                className={`step ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''} ${focusIdx === i ? 'focused' : ''}`}
+                data-depth={depth}
+                className={`step ${done ? 'done' : ''} ${current ? 'current' : ''} ${focusIdx === i ? 'focused' : ''}`}
               >
-                <div className="dot">{i < stageIdx ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
+                <div className="dot">{done ? '✓' : (i + 1).toLocaleString('fa-IR')}</div>
                 <div className="steplabel">{flowShort(units, s)}</div>
+                {depth > 0 && <div className="stepparent">↳ زیرمجموعهٔ «{flowShort(units, treeNodes.find((n) => n.key === s)?.parent || 'درخواست اولیه')}»</div>}
+                {kids.length > 1 && <div className="stepfork">⎇ انشا به {kids.length.toLocaleString('fa-IR')} شاخه</div>}
                 <div className="steptime">
                   {dl ? (
                     <DeadlineChip dl={dl} fetchMs={dlFetchAt} />
@@ -518,7 +608,7 @@ export default function RequestDetail({ user, id, onBack }) {
                   )}
                 </div>
                 {dur !== undefined && (
-                  <div className="stepdur">{i === stageIdx ? `⏱ اجرا تاکنون: ${fmtElapsed(dur)}` : `⏱ اجرا و تکمیل: ${fmtElapsed(dur)}`}</div>
+                  <div className="stepdur">{current ? `⏱ اجرا تاکنون: ${fmtElapsed(dur)}` : `⏱ اجرا و تکمیل: ${fmtElapsed(dur)}`}</div>
                 )}
                 <div className="stepnav">
                   <button
@@ -963,16 +1053,31 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۱: درخواست اولیه */}
           {(isManager || isOwner) && req.status === 'initial' && (
             <div className="actionbox">
-              <p className="actionhint">این درخواست در بخش «درخواست اولیه» است. مرحله مقصد را انتخاب کنید (پیش‌فرض: اولین مرحله گروه «{req.stage_group_name}»)، یادداشت را بنویسید و ارسال کنید — یا از درخواست انصراف دهید.</p>
+              <p className="actionhint">
+                این درخواست در بخش «درخواست اولیه» است. مرحله مقصد را انتخاب کنید (پیش‌فرض: نخستین مرحله گروه «{req.stage_group_name}»)؛ اگر ریشه‌های درخت چند مرحله باشند می‌توانید با تیک زدن چند مرحله، درخواست را همزمان و مجزا به هر شاخه بفرستید — یا از درخواست انصراف دهید.
+              </p>
+              <ForkPicker stage="initial" childrenKeys={childrenOf('initial')} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect('initial', groupSecs[0])}
               <textarea rows={2} placeholder="یادداشت (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/submit`, { note, to_stage: dest(groupSecs[0]) }, `درخواست به «${stageShort(units, dest(groupSecs[0]))}» ارسال شد`)}
+                  onClick={() =>
+                    run(
+                      `/requests/${id}/submit`,
+                      (() => {
+                        const sel = forkMap['initial'] || []
+                        if (sel.length) return { note, to_stages: sel }
+                        return { note, to_stage: dest(groupSecs[0]) }
+                      })(),
+                      actionMsg('initial', groupSecs[0]),
+                    )
+                  }
                 >
-                  ارسال به «{stageShort(units, dest(groupSecs[0]))}»
+                  {forkCount('initial') > 1
+                    ? `⎇ ارسال مجزا به ${forkCount('initial').toLocaleString('fa-IR')} شاخه`
+                    : `ارسال به «${stageShort(units, (forkMap['initial'] || [])[0]) || stageShort(units, dest(groupSecs[0]))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={withdraw}>
                   ✗ انصراف از درخواست
@@ -984,16 +1089,19 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۲: دپارتمان فروش */}
           {isCurrent('sales') && (
             <div className="actionbox">
-              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید، سپس مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              <p className="actionhint">درخواست را از نظر نیازسنجی و توجیه بررسی کنید — اگر این مرحله در درخت گروه چند فرزند دارد می‌توانید درخواست را همزمان و مجزا به چند شاخه بفرستید؛ پیش‌فرض تک‌فرزندِ گره (یا تائید نهایی برای برگ درخت) و پرش/بازگشت هم از دراپ‌داون ممکن است.</p>
+              <ForkPicker stage="sales" childrenKeys={childrenOf('sales')} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect('sales', nextOf('sales'))}
               <textarea rows={3} placeholder="نتیجه بررسی فروش…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/sales`, { approve: true, note, to_stage: dest(nextOf('sales')) }, destMsg(nextOf('sales')))}
+                  onClick={() => run(`/requests/${id}/sales`, actionBody('sales', nextOf('sales')), actionMsg('sales', nextOf('sales')))}
                 >
-                  ✓ ثبت و انتقال به «{stageShort(units, dest(nextOf('sales')))}»
+                  {forkCount('sales') > 1
+                    ? `⎇ ثبت و ارسال مجزا به ${forkCount('sales').toLocaleString('fa-IR')} شاخه`
+                    : `✓ ثبت و انتقال به «${destLabel(nextOf('sales'))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/sales`)}>
                   ✗ رد درخواست
@@ -1005,16 +1113,19 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۳: دپارتمان انبار */}
           {isCurrent('warehouse') && (
             <div className="actionbox">
-              <p className="actionhint">میزان تامین تجهیزات را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              <p className="actionhint">میزان تامین تجهیزات را ثبت کنید — اگر این مرحله چند فرزند دارد با تیک چند مرحله، درخواست همزمان و مجزا به شاخه‌ها می‌رود؛ پیش‌فرض مرحله بعد جریان است و پرش/بازگشت هم ممکن است.</p>
+              <ForkPicker stage="warehouse" childrenKeys={childrenOf('warehouse')} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect('warehouse', nextOf('warehouse'))}
               <textarea rows={3} placeholder="فهرست تجهیزات تامین‌شده / توضیحات…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/warehouse`, { approve: true, note, to_stage: dest(nextOf('warehouse')) }, destMsg(nextOf('warehouse')))}
+                  onClick={() => run(`/requests/${id}/warehouse`, actionBody('warehouse', nextOf('warehouse')), actionMsg('warehouse', nextOf('warehouse')))}
                 >
-                  ✓ ثبت و انتقال به «{stageShort(units, dest(nextOf('warehouse')))}»
+                  {forkCount('warehouse') > 1
+                    ? `⎇ ثبت و ارسال مجزا به ${forkCount('warehouse').toLocaleString('fa-IR')} شاخه`
+                    : `✓ ثبت و انتقال به «${destLabel(nextOf('warehouse'))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/warehouse`)}>
                   ✗ امکان تامین نیست
@@ -1026,16 +1137,19 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۴: دپارتمان فنی */}
           {isCurrent('technical') && (
             <div className="actionbox">
-              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را چند مرحله جلو ببرید یا به مرحله قبل بازگردانید.</p>
+              <p className="actionhint">نظر فنی درباره انجام‌پذیری و نحوه اجرا را ثبت کنید — در درخت چندفرزندی، انتخاب چند مقصد یعنی ارسال همزمان و مجزا به هر شاخه؛ پیش‌فرض مرحله بعد جریان است.</p>
+              <ForkPicker stage="technical" childrenKeys={childrenOf('technical')} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect('technical', nextOf('technical'))}
               <textarea rows={3} placeholder="نظر فنی…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/technical`, { approve: true, note, to_stage: dest(nextOf('technical')) }, destMsg(nextOf('technical')))}
+                  onClick={() => run(`/requests/${id}/technical`, actionBody('technical', nextOf('technical')), actionMsg('technical', nextOf('technical')))}
                 >
-                  ✓ ثبت و انتقال به «{stageShort(units, dest(nextOf('technical')))}»
+                  {forkCount('technical') > 1
+                    ? `⎇ ثبت و ارسال مجزا به ${forkCount('technical').toLocaleString('fa-IR')} شاخه`
+                    : `✓ ثبت و انتقال به «${destLabel(nextOf('technical'))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/technical`)}>
                   ✗ رد درخواست
@@ -1047,16 +1161,19 @@ export default function RequestDetail({ user, id, onBack }) {
           {/* بخش ۵: دپارتمان مالی */}
           {isCurrent('finance') && (
             <div className="actionbox">
-              <p className="actionhint">توضیح تایید مالی را ثبت کنید و مرحله مقصد را انتخاب کنید — پیش‌فرض مرحله بعدی جریان است؛ در صورت نیاز می‌توانید درخواست را به مرحله قبل بازگردانید.</p>
+              <p className="actionhint">توضیح تایید مالی را ثبت کنید — در درخت چندفرزندی می‌توانید درخواست را همزمان و مجزا به چند شاخه بفرستید؛ برگ درخت به‌طور خودکار به تائید نهایی ختم می‌شود.</p>
+              <ForkPicker stage="finance" childrenKeys={childrenOf('finance')} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect('finance', nextOf('finance'))}
               <textarea rows={2} placeholder="توضیح تایید مالی (اختیاری)…" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/finance`, { approve: true, note, to_stage: dest(nextOf('finance')) }, destMsg(nextOf('finance')))}
+                  onClick={() => run(`/requests/${id}/finance`, actionBody('finance', nextOf('finance')), actionMsg('finance', nextOf('finance')))}
                 >
-                  ✓ ثبت تایید مالی و انتقال به «{stageShort(units, dest(nextOf('finance')))}»
+                  {forkCount('finance') > 1
+                    ? `⎇ ثبت و ارسال مجزا به ${forkCount('finance').toLocaleString('fa-IR')} شاخه`
+                    : `✓ ثبت تایید مالی و انتقال به «${destLabel(nextOf('finance'))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/finance`)}>
                   ✗ رد درخواست
@@ -1066,20 +1183,23 @@ export default function RequestDetail({ user, id, onBack }) {
           )}
 
           {/* مرحله واحد سفارشی — اقدام کاربران همان واحد (یا منیجر) */}
-          {curKey && isUnitKey(curKey) && (
+          {curKey && isUnitKey(curKey) && currentKeys.includes(curKey) && (
             <div className="actionbox">
               <p className="actionhint">
-                این درخواست در مرحله واحد «{unitName(units, unitIdOf(curKey))}» است. گزارش اقدام را ثبت کنید، مرحله مقصد را انتخاب کنید (پیش‌فرض مرحله بعدی جریان) و ارسال کنید — یا درخواست را رد کنید.
+                این درخواست در مرحله واحد «{unitName(units, unitIdOf(curKey))}» است. گزارش اقدام را ثبت کنید و مرحله مقصد را انتخاب کنید (پیش‌فرض مرحله بعد درخت جریان) — انتخاب چند فرزند یعنی ارسال مجزا و موازی به هر شاخه.
               </p>
+              <ForkPicker stage={curKey} childrenKeys={childrenOf(curKey)} forkMap={forkMap} toggleFork={toggleFork} units={units} />
               {destinationSelect(curKey, nextOf(curKey))}
               <textarea rows={3} placeholder={`گزارش واحد «${unitName(units, unitIdOf(curKey))}»…`} value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="btngroup">
                 <button
                   className="btn primary"
                   disabled={busy}
-                  onClick={() => run(`/requests/${id}/unit/${unitIdOf(curKey)}`, { approve: true, note, to_stage: dest(nextOf(curKey)) }, destMsg(nextOf(curKey)))}
+                  onClick={() => run(`/requests/${id}/unit/${unitIdOf(curKey)}`, actionBody(curKey, nextOf(curKey)), actionMsg(curKey, nextOf(curKey)))}
                 >
-                  ✓ ثبت و انتقال به «{stageShort(units, dest(nextOf(curKey)))}»
+                  {forkCount(curKey) > 1
+                    ? `⎇ ثبت و ارسال مجزا به ${forkCount(curKey).toLocaleString('fa-IR')} شاخه`
+                    : `✓ ثبت و انتقال به «${destLabel(nextOf(curKey))}»`}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => rejectWithNote(`/requests/${id}/unit/${unitIdOf(curKey)}`)}>
                   ✗ رد درخواست
