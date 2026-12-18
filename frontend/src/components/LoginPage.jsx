@@ -28,7 +28,7 @@ export default function LoginPage({ onLogin, notice }) {
   return (
     <div className="loginwrap">
       <div className="loginhero">
-        <div className="logomark">پ</div>
+        <img className="loginbrand-logo" src="/pension-fund-logo.svg" alt="صندوق‌های بازنشستگی، پس‌انداز و رفاه کارکنان صنعت نفت" />
         <h1>پارس‌فلو</h1>
         <p>سامانه مدیریت چرخه کار پروژه‌های زیرساختی</p>
         <ul className="flowchips">
